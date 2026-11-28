@@ -34,6 +34,7 @@ from brutal_sql.graph.join_tree import (
 )
 from brutal_sql.graph.join_variants import (
     edges_below,
+    generate_anti_variants,
     generate_left_variants,
     reroot_tree,
 )
@@ -94,6 +95,7 @@ __all__ = [
     "graph_from_dict",
     "graph_from_json",
     "graph_to_dict",
+    "generate_anti_variants",
     "generate_left_variants",
     "graph_to_json",
     "is_outer_eligible",
