@@ -23,6 +23,7 @@ from brutal_sql.graph.errors import (
     GraphError,
     NodeNotFoundError,
 )
+from brutal_sql.graph.join_rules import is_outer_eligible, is_tree_edge_outer_eligible
 from brutal_sql.graph.join_subsets import find_connected_table_sets
 from brutal_sql.graph.join_tree import (
     JoinTree,
@@ -88,6 +89,8 @@ __all__ = [
     "graph_from_json",
     "graph_to_dict",
     "graph_to_json",
+    "is_outer_eligible",
+    "is_tree_edge_outer_eligible",
     "physical_table_for",
     "validate_ontology",
 ]
