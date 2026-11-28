@@ -50,7 +50,7 @@ def test_bracketed_branch_keeps_customers_and_drops_orders_without_items(
     order_id = 3
     no_orders = [row for row in rows if row[order_id] is None]
     assert sorted(row[1] for row in no_orders) == ["Bob", "Carol"]
-    assert all(value is None for value in no_orders[0][order_id:])
+    assert all(value is None for row in no_orders for value in row[order_id:])
     assert 12 not in {row[order_id] for row in rows}
 
 

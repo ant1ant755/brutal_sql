@@ -5,6 +5,7 @@ import pytest
 from brutal_sql.graph import (
     Graph,
     JoinTree,
+    JoinTreeError,
     JoinType,
     find_spanning_trees,
     generate_left_variants,
@@ -90,3 +91,10 @@ def test_default_never_wraps(graph: Graph) -> None:
     tree = chain(graph, ["customers", "orders", "order_items"])
     for variant in generate_left_variants(graph, tree, nested_left=True):
         assert not any(edge.wrapped for edge in variant.edges)
+
+
+def test_bracketed_left_rejects_a_non_inner_tree(graph: Graph) -> None:
+    tree = chain(graph, ["customers", "orders", "order_items"])
+    bracketed = generate_left_variants(graph, tree, bracketed_left=True)[0]
+    with pytest.raises(JoinTreeError, match="all-INNER"):
+        generate_left_variants(graph, bracketed, bracketed_left=True)

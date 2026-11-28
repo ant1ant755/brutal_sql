@@ -83,10 +83,16 @@ def _join_clause(graph: Graph, tree: JoinTree, edge: TreeEdge) -> str:
     """Return one JOIN clause; a wrapped edge brackets its child's branch.
 
     Example: LEFT JOIN ("s"."orders" AS "orders" JOIN ...) ON ...
+    Raises SqlBuildError for a wrapped edge whose child has no branch.
     """
     source = _source(graph, edge.child_table)
     if edge.wrapped:
         inner = _join_clauses(graph, tree, edge.child_table)
+        if not inner:
+            raise SqlBuildError(
+                f"edge {edge.edge_id!r} is wrapped but {edge.child_table!r} "
+                "has no branch to bracket"
+            )
         source = "(" + " ".join([source, *inner]) + ")"
     keyword = JOIN_KEYWORDS[edge.join_type]
     return f"{keyword} {source} ON {_join_condition(graph, edge)}"
