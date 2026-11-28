@@ -165,11 +165,17 @@ class JoinTree:
 
 
 def _nearest_left_above(reached_by: dict[str, TreeEdge], table: str) -> TreeEdge | None:
-    """Return the closest LEFT edge on the path from the root down to table."""
+    """Return the closest LEFT edge on the path from the root down to table.
+
+    The walk stops at an ANTI or SEMI edge: its branch sits inside its own
+    NOT EXISTS / EXISTS subquery, so a LEFT edge above it does not apply.
+    """
     while table in reached_by:
         edge = reached_by[table]
         if edge.join_type is JoinType.LEFT:
             return edge
+        if edge.join_type in (JoinType.ANTI, JoinType.SEMI):
+            return None
         table = edge.parent_table
     return None
 
