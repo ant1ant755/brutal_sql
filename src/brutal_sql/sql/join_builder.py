@@ -1,7 +1,9 @@
-"""Turn an inner JoinTree into a SELECT that runs on Postgres.
+"""Turn a JoinTree with INNER and LEFT edges into a SELECT that runs on Postgres.
 
 The SQL selects every column of every table as alias.column, starts FROM the
-root and adds one JOIN ... ON ... per edge, walking outward from the root.
+root and adds one JOIN ... ON ... (or LEFT JOIN for a LEFT edge) per edge,
+walking outward from the root, so the kept side of a LEFT join is always
+written first.
 Every table is schema-qualified and aliased by its graph name; a mirror table
 becomes a derived table holding only the referenced rows of its physical
 table. Identifiers are always double-quoted. The same tree always gives the
@@ -20,6 +22,8 @@ from brutal_sql.graph import (
     TreeEdge,
 )
 
+JOIN_KEYWORDS = {JoinType.INNER: "JOIN", JoinType.LEFT: "LEFT JOIN"}
+
 
 class SqlBuildError(ValueError):
     """Raised when a join tree cannot be turned into SQL."""
@@ -33,26 +37,27 @@ def quote_identifier(name: str) -> str:
 
 
 def build_join_sql(graph: Graph, tree: JoinTree) -> str:
-    """Return the SELECT for an all-INNER join tree of graph.
+    """Return the SELECT for a join tree of graph with INNER and LEFT edges.
 
     The tree is checked against the graph first, so an edge that is not in the
     graph raises JoinTreeError before any SQL is built. Raises SqlBuildError
-    for a non-INNER edge or a mirror with an unsupported row filter.
+    for another join type or a mirror with an unsupported row filter.
     """
     if not isinstance(tree, JoinTree):
         raise SqlBuildError(f"not a JoinTree: {tree!r}")
     JoinTree(tree.root, tree.tables, tree.edges, graph=graph)
     edges = _edges_outward(tree)
     for edge in edges:
-        if edge.join_type is not JoinType.INNER:
+        if edge.join_type not in JOIN_KEYWORDS:
             raise SqlBuildError(
                 f"edge {edge.edge_id!r} is {edge.join_type}, which is not supported "
-                "yet; only INNER is"
+                "yet; only INNER and LEFT are"
             )
     tables = [tree.root, *(edge.child_table for edge in edges)]
     lines = [_select_list(graph, tables), f"FROM {_source(graph, tree.root)}"]
     lines += [
-        f"JOIN {_source(graph, edge.child_table)} ON {_join_condition(graph, edge)}"
+        f"{JOIN_KEYWORDS[edge.join_type]} {_source(graph, edge.child_table)} "
+        f"ON {_join_condition(graph, edge)}"
         for edge in edges
     ]
     return "\n".join(lines)
