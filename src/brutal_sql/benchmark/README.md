@@ -74,3 +74,16 @@ poetry run python -m brutal_sql.benchmark.tag_patterns data/benchmark/spider_dev
 A query with no detected feature gets pattern 1 when it is a plain join or
 single-table query; SQL that does not parse, or has a subquery that no rule
 matches, is an error naming the record.
+
+## Subsets
+
+`smoke` (about 50 questions, at least 2 per pattern where available, at least
+10 schemas, fixed seed, no `needs_review` records) is for every-ticket checks;
+`full` (every record) is for milestone checks. Both are lists of ids:
+
+```bash
+poetry run python -m brutal_sql.benchmark.subsets   # writes data/benchmark/subsets/{smoke,full}.json
+```
+
+Reports take `--subset FILE` and use `load_subset`, `check_subset` and
+`select_by_ids` from `subsets.py`.
