@@ -32,6 +32,10 @@ from brutal_sql.graph.join_tree import (
     TreeEdge,
     physical_table_for,
 )
+from brutal_sql.graph.join_tree_serialization import (
+    join_trees_from_json,
+    join_trees_to_json,
+)
 from brutal_sql.graph.join_variants import (
     edges_below,
     generate_anti_variants,
@@ -100,6 +104,8 @@ __all__ = [
     "graph_to_json",
     "is_outer_eligible",
     "is_tree_edge_outer_eligible",
+    "join_trees_from_json",
+    "join_trees_to_json",
     "physical_table_for",
     "reroot_tree",
     "validate_ontology",
