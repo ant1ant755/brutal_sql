@@ -118,11 +118,13 @@ def test_edge_not_in_the_graph_raises_before_building() -> None:
         build_join_sql(other_graph, tree)
 
 
-def test_non_inner_edge_is_rejected() -> None:
+def test_join_type_not_supported_yet_is_rejected() -> None:
+    # SEMI is the last join type to get SQL in M1 (ANT-34), which will replace
+    # this test when it adds SEMI support.
     graph = make_staff_graph()
-    edge = TreeEdge(MANAGER_KEY, "employee", "managers", JoinType.LEFT)
+    edge = TreeEdge(MANAGER_KEY, "employee", "managers", JoinType.SEMI, wrapped=True)
     tree = JoinTree("employee", ("employee", "managers"), (edge,), graph=graph)
-    with pytest.raises(SqlBuildError, match="only INNER"):
+    with pytest.raises(SqlBuildError, match="not supported"):
         build_join_sql(graph, tree)
 
 

@@ -46,7 +46,8 @@ def build_join_sql(graph: Graph, tree: JoinTree) -> str:
     for edge in edges:
         if edge.join_type is not JoinType.INNER:
             raise SqlBuildError(
-                f"edge {edge.edge_id!r} is {edge.join_type}; only INNER is supported"
+                f"edge {edge.edge_id!r} is {edge.join_type}, which is not supported "
+                "yet; only INNER is"
             )
     tables = [tree.root, *(edge.child_table for edge in edges)]
     lines = [_select_list(graph, tables), f"FROM {_source(graph, tree.root)}"]
@@ -108,12 +109,15 @@ def _mirror_select(schema: str, source: MirrorSource) -> str:
 def _join_condition(graph: Graph, tree_edge: TreeEdge) -> str:
     """Return the ON condition: every column pair of the edge, joined by AND."""
     parent = graph.get_node(tree_edge.parent_table)
-    edge = next(
+    matching = [
         candidate
         for candidate in parent.edges
         if candidate.edge_id == tree_edge.edge_id
         and candidate.target_table == tree_edge.child_table
-    )
+    ]
+    if not matching:
+        raise SqlBuildError(f"edge {tree_edge.edge_id!r} is not in the graph")
+    edge = matching[0]
     parent_alias = quote_identifier(tree_edge.parent_table)
     child_alias = quote_identifier(tree_edge.child_table)
     return " AND ".join(

@@ -4,6 +4,7 @@ Never skipped: start the database with `docker compose up -d`.
 """
 
 from collections.abc import Iterator
+from contextlib import contextmanager
 
 import pytest
 from sqlalchemy import Connection, create_engine
@@ -17,6 +18,7 @@ from brutal_sql.sql import build_join_sql
 pytestmark = pytest.mark.postgres
 
 
+@contextmanager
 def open_connection(settings: ConnectionSettings) -> Iterator[Connection]:
     """Yield a connection to the test database, then dispose of the engine."""
     engine = create_engine(settings.to_sqlalchemy_url())
@@ -31,7 +33,8 @@ def open_connection(settings: ConnectionSettings) -> Iterator[Connection]:
 def shop_connection(
     joins_shop_schema: ConnectionSettings,
 ) -> Iterator[Connection]:
-    yield from open_connection(joins_shop_schema)
+    with open_connection(joins_shop_schema) as connection:
+        yield connection
 
 
 def test_every_inner_tree_of_joins_shop_runs(
@@ -75,9 +78,9 @@ def test_composite_key_tree_runs(lines_schema: ConnectionSettings) -> None:
     tree = find_spanning_trees(graph, ["order_lines", "shipments"])[0]
     sql = build_join_sql(graph, tree)
     assert " AND " in sql
-    for connection in open_connection(lines_schema):
+    with open_connection(lines_schema) as connection:
         rows = connection.exec_driver_sql(sql).fetchall()
-        assert len(rows) == 1
+    assert len(rows) == 1
 
 
 def test_same_tree_gives_identical_text_on_joins_shop(
