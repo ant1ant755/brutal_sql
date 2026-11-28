@@ -32,6 +32,7 @@ from brutal_sql.graph.join_tree import (
     TreeEdge,
     physical_table_for,
 )
+from brutal_sql.graph.join_variants import generate_left_variants, reroot_tree
 from brutal_sql.graph.mirror import MirrorSource, RowFilter
 from brutal_sql.graph.ontology_validator import (
     PLACEHOLDER_VERBS,
@@ -88,9 +89,11 @@ __all__ = [
     "graph_from_dict",
     "graph_from_json",
     "graph_to_dict",
+    "generate_left_variants",
     "graph_to_json",
     "is_outer_eligible",
     "is_tree_edge_outer_eligible",
     "physical_table_for",
+    "reroot_tree",
     "validate_ontology",
 ]
