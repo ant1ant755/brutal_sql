@@ -24,7 +24,13 @@ from brutal_sql.graph.errors import (
     NodeNotFoundError,
 )
 from brutal_sql.graph.join_subsets import find_connected_table_sets
-from brutal_sql.graph.join_tree import JoinTree, JoinTreeError, JoinType, TreeEdge
+from brutal_sql.graph.join_tree import (
+    JoinTree,
+    JoinTreeError,
+    JoinType,
+    TreeEdge,
+    physical_table_for,
+)
 from brutal_sql.graph.mirror import MirrorSource, RowFilter
 from brutal_sql.graph.ontology_validator import (
     PLACEHOLDER_VERBS,
@@ -82,5 +88,6 @@ __all__ = [
     "graph_from_json",
     "graph_to_dict",
     "graph_to_json",
+    "physical_table_for",
     "validate_ontology",
 ]
