@@ -3,7 +3,8 @@
 The SQL selects every column of every table as alias.column, starts FROM the
 root and adds one JOIN ... ON ... (or LEFT JOIN for a LEFT edge) per edge,
 walking outward from the root, so the kept side of a LEFT join is always
-written first.
+written first. A wrapped edge writes its child's whole branch in brackets:
+LEFT JOIN (orders JOIN order_items ON ...) ON ...
 Every table is schema-qualified and aliased by its graph name; a mirror table
 becomes a derived table holding only the referenced rows of its physical
 table. Identifiers are always double-quoted. The same tree always gives the
@@ -55,12 +56,40 @@ def build_join_sql(graph: Graph, tree: JoinTree) -> str:
             )
     tables = [tree.root, *(edge.child_table for edge in edges)]
     lines = [_select_list(graph, tables), f"FROM {_source(graph, tree.root)}"]
-    lines += [
-        f"{JOIN_KEYWORDS[edge.join_type]} {_source(graph, edge.child_table)} "
-        f"ON {_join_condition(graph, edge)}"
-        for edge in edges
-    ]
+    lines += _join_clauses(graph, tree, tree.root)
     return "\n".join(lines)
+
+
+def _join_clauses(graph: Graph, tree: JoinTree, start: str) -> list[str]:
+    """Return the JOIN clauses of the branch below start, breadth-first.
+
+    A wrapped edge's whole branch is written inside its brackets, so it is
+    not walked again here.
+    """
+    clauses = []
+    queue = deque([start])
+    while queue:
+        parent = queue.popleft()
+        for edge in tree.edges:
+            if edge.parent_table != parent:
+                continue
+            clauses.append(_join_clause(graph, tree, edge))
+            if not edge.wrapped:
+                queue.append(edge.child_table)
+    return clauses
+
+
+def _join_clause(graph: Graph, tree: JoinTree, edge: TreeEdge) -> str:
+    """Return one JOIN clause; a wrapped edge brackets its child's branch.
+
+    Example: LEFT JOIN ("s"."orders" AS "orders" JOIN ...) ON ...
+    """
+    source = _source(graph, edge.child_table)
+    if edge.wrapped:
+        inner = _join_clauses(graph, tree, edge.child_table)
+        source = "(" + " ".join([source, *inner]) + ")"
+    keyword = JOIN_KEYWORDS[edge.join_type]
+    return f"{keyword} {source} ON {_join_condition(graph, edge)}"
 
 
 def _edges_outward(tree: JoinTree) -> list[TreeEdge]:

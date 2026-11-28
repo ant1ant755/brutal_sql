@@ -6,7 +6,7 @@ new JoinTree; the input tree is never changed.
 """
 
 from collections import deque
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from itertools import combinations
 
 from brutal_sql.graph.join_rules import is_tree_edge_outer_eligible
@@ -41,7 +41,11 @@ def reroot_tree(graph: Graph, tree: JoinTree, root: str) -> JoinTree:
 
 
 def generate_left_variants(
-    graph: Graph, tree: JoinTree, *, nested_left: bool = False
+    graph: Graph,
+    tree: JoinTree,
+    *,
+    nested_left: bool = False,
+    bracketed_left: bool = False,
 ) -> list[JoinTree]:
     """Return the LEFT variants of an all-INNER tree.
 
@@ -49,8 +53,11 @@ def generate_left_variants(
     set of eligible edges (see join_rules) becomes LEFT. By default only
     single-level sets are used: every LEFT edge's child is a leaf. With
     nested_left=True a LEFT edge may also have edges below it, as long as all
-    of them are LEFT too (customer LEFT orders LEFT order_items); an INNER edge
-    is never placed directly under a LEFT edge. Raises JoinTreeError if the
+    of them are LEFT too (customer LEFT orders LEFT order_items). With
+    bracketed_left=True a LEFT edge may instead keep its whole branch INNER
+    inside brackets (wrapped=True): customer LEFT JOIN (orders JOIN
+    order_items); edges inside the bracket need not be eligible. An unbracketed
+    INNER edge is never placed under a LEFT edge. Raises JoinTreeError if the
     tree has a non-INNER edge.
     """
     for edge in tree.edges:
@@ -62,8 +69,10 @@ def generate_left_variants(
     variants = []
     for root in sorted(tree.tables):
         rooted = reroot_tree(graph, tree, root)
-        for left_edges in _left_edge_sets(graph, rooted, nested_left):
-            variants.append(_with_left_edges(graph, rooted, left_edges))
+        branch = {edge: set(edges_below(rooted, edge)) for edge in rooted.edges}
+        modes = _LeftModes(nested_left, bracketed_left)
+        for left_edges in _left_edge_sets(graph, rooted, branch, modes):
+            variants.append(_with_left_edges(graph, rooted, left_edges, branch))
     return variants
 
 
@@ -83,35 +92,65 @@ def edges_below(tree: JoinTree, edge: TreeEdge) -> list[TreeEdge]:
     return below
 
 
+@dataclass(frozen=True)
+class _LeftModes:
+    """Which LEFT shapes are allowed besides single-level LEFT."""
+
+    nested_left: bool
+    bracketed_left: bool
+
+
 def _left_edge_sets(
-    graph: Graph, tree: JoinTree, nested_left: bool
+    graph: Graph,
+    tree: JoinTree,
+    branch: dict[TreeEdge, set[TreeEdge]],
+    modes: _LeftModes,
 ) -> list[tuple[TreeEdge, ...]]:
     """Return each non-empty set of eligible edges that may all be LEFT.
 
-    Every edge below a chosen edge must be chosen too, and without
-    nested_left a chosen edge may have no edges below it at all.
+    A chosen edge either has its whole branch chosen too (plain LEFT; with
+    edges below only if nested_left) or, with bracketed_left, has none of its
+    branch chosen and keeps that branch INNER inside brackets.
     """
-    branch = {edge: set(edges_below(tree, edge)) for edge in tree.edges}
     candidates = [
         edge
         for edge in tree.edges
         if is_tree_edge_outer_eligible(graph, edge)
-        and (nested_left or not branch[edge])
+        and (modes.nested_left or modes.bracketed_left or not branch[edge])
     ]
     return [
         chosen
         for size in range(1, len(candidates) + 1)
         for chosen in combinations(candidates, size)
-        if all(branch[edge] <= set(chosen) for edge in chosen)
+        if all(_fits(branch[edge], set(chosen), modes) for edge in chosen)
     ]
 
 
+def _fits(below: set[TreeEdge], chosen: set[TreeEdge], modes: _LeftModes) -> bool:
+    """True when a chosen edge with this branch is a plain or bracketed LEFT."""
+    plain = below <= chosen and (modes.nested_left or not below)
+    bracketed = modes.bracketed_left and bool(below) and not below & chosen
+    return plain or bracketed
+
+
 def _with_left_edges(
-    graph: Graph, tree: JoinTree, left_edges: tuple[TreeEdge, ...]
+    graph: Graph,
+    tree: JoinTree,
+    left_edges: tuple[TreeEdge, ...],
+    branch: dict[TreeEdge, set[TreeEdge]],
 ) -> JoinTree:
-    """Return the tree with the given edges turned into LEFT joins."""
+    """Return the tree with the given edges LEFT; a LEFT over INNER is wrapped."""
+    chosen = set(left_edges)
     edges = tuple(
-        replace(edge, join_type=JoinType.LEFT) if edge in left_edges else edge
+        (
+            replace(
+                edge,
+                join_type=JoinType.LEFT,
+                wrapped=bool(branch[edge]) and not branch[edge] & chosen,
+            )
+            if edge in chosen
+            else edge
+        )
         for edge in tree.edges
     )
     return JoinTree(tree.root, tree.tables, edges, graph=graph)
