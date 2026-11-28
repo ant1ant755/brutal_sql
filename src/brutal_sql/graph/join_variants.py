@@ -40,13 +40,18 @@ def reroot_tree(graph: Graph, tree: JoinTree, root: str) -> JoinTree:
     return JoinTree(root, tree.tables, tuple(edges), graph=graph)
 
 
-def generate_left_variants(graph: Graph, tree: JoinTree) -> list[JoinTree]:
-    """Return every single-level LEFT variant of an all-INNER tree.
+def generate_left_variants(
+    graph: Graph, tree: JoinTree, *, nested_left: bool = False
+) -> list[JoinTree]:
+    """Return the LEFT variants of an all-INNER tree.
 
     For each root (tables by name), the tree is re-rooted and each non-empty
-    set of eligible edges (see join_rules) whose children are leaves becomes
-    LEFT. A LEFT edge with edges below it is left to later tickets. Raises
-    JoinTreeError if the tree has a non-INNER edge.
+    set of eligible edges (see join_rules) becomes LEFT. By default only
+    single-level sets are used: every LEFT edge's child is a leaf. With
+    nested_left=True a LEFT edge may also have edges below it, as long as all
+    of them are LEFT too (customer LEFT orders LEFT order_items); an INNER edge
+    is never placed directly under a LEFT edge. Raises JoinTreeError if the
+    tree has a non-INNER edge.
     """
     for edge in tree.edges:
         if edge.join_type is not JoinType.INNER:
@@ -57,23 +62,47 @@ def generate_left_variants(graph: Graph, tree: JoinTree) -> list[JoinTree]:
     variants = []
     for root in sorted(tree.tables):
         rooted = reroot_tree(graph, tree, root)
-        for left_edges in _single_level_left_sets(graph, rooted):
+        for left_edges in _left_edge_sets(graph, rooted, nested_left):
             variants.append(_with_left_edges(graph, rooted, left_edges))
     return variants
 
 
-def _single_level_left_sets(graph: Graph, tree: JoinTree) -> list[tuple[TreeEdge, ...]]:
-    """Return each non-empty set of eligible edges whose children are leaves."""
-    parents = {edge.parent_table for edge in tree.edges}
+def edges_below(tree: JoinTree, edge: TreeEdge) -> list[TreeEdge]:
+    """Return every edge in the branch under edge's child, breadth-first.
+
+    Raises JoinTreeError if edge is not an edge of the tree.
+    """
+    if edge not in tree.edges:
+        raise JoinTreeError(f"edge {edge.edge_id!r} is not an edge of the tree")
+    below: list[TreeEdge] = []
+    tables = [edge.child_table]
+    while tables:
+        children = [e for e in tree.edges if e.parent_table in tables]
+        below.extend(children)
+        tables = [child.child_table for child in children]
+    return below
+
+
+def _left_edge_sets(
+    graph: Graph, tree: JoinTree, nested_left: bool
+) -> list[tuple[TreeEdge, ...]]:
+    """Return each non-empty set of eligible edges that may all be LEFT.
+
+    Every edge below a chosen edge must be chosen too, and without
+    nested_left a chosen edge may have no edges below it at all.
+    """
+    branch = {edge: set(edges_below(tree, edge)) for edge in tree.edges}
     candidates = [
         edge
         for edge in tree.edges
-        if edge.child_table not in parents and is_tree_edge_outer_eligible(graph, edge)
+        if is_tree_edge_outer_eligible(graph, edge)
+        and (nested_left or not branch[edge])
     ]
     return [
         chosen
         for size in range(1, len(candidates) + 1)
         for chosen in combinations(candidates, size)
+        if all(branch[edge] <= set(chosen) for edge in chosen)
     ]
 
 

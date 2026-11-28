@@ -32,7 +32,11 @@ from brutal_sql.graph.join_tree import (
     TreeEdge,
     physical_table_for,
 )
-from brutal_sql.graph.join_variants import generate_left_variants, reroot_tree
+from brutal_sql.graph.join_variants import (
+    edges_below,
+    generate_left_variants,
+    reroot_tree,
+)
 from brutal_sql.graph.mirror import MirrorSource, RowFilter
 from brutal_sql.graph.ontology_validator import (
     PLACEHOLDER_VERBS,
@@ -82,6 +86,7 @@ __all__ = [
     "annotations_to_json",
     "apply_annotations",
     "draft_annotations",
+    "edges_below",
     "find_connected_table_sets",
     "find_ontology_problems",
     "find_spanning_trees",
