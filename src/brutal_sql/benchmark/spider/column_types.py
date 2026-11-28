@@ -17,6 +17,7 @@ TEXT = "text"
 INTEGER_PATTERN = re.compile(r"[+-]?\d+")
 DATE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}")
 INTEGER_LIMIT = 2**63
+NUMBER_FALLBACKS = ("bigint", "double precision")
 DECLARED_TYPE_WORDS = (
     (("INT", "BOOL"), "bigint"),
     (("REAL", "FLOAT", "DOUBLE", "DECIMAL", "NUMERIC", "NUMBER"), "double precision"),
@@ -105,20 +106,34 @@ def declared_postgres_type(declared_type: str) -> str:
     return TEXT
 
 
-def postgres_type_for(declared_type: str, values: Iterable[Any]) -> tuple[str, bool]:
-    """Return (Postgres type, fell back to text) for a column.
+def _native_number_type(values: list[Any]) -> str | None:
+    """Return bigint or double precision when every value is a SQLite number."""
+    present = [value for value in values if value is not None]
+    if not present or not all(
+        isinstance(value, (int, float)) and not isinstance(value, bool)
+        for value in present
+    ):
+        return None
+    return next((t for t in NUMBER_FALLBACKS if fits_type(present, t)), None)
 
-    The declared type picks a candidate; if any value does not convert to it,
-    the column becomes text and the second item is True.
+
+def postgres_type_for(declared_type: str, values: Iterable[Any]) -> tuple[str, bool]:
+    """Return (Postgres type, fell back from the declared type) for a column.
+
+    The declared type picks a candidate. If any value does not convert to it,
+    the column becomes bigint or double precision when every value is stored
+    as a number in SQLite (e.g. dates kept as 19680831), else text; the second
+    item is then True.
     """
+    values = list(values)
     candidate = declared_postgres_type(declared_type)
     if candidate == TEXT or fits_type(values, candidate):
         return candidate, False
-    return TEXT, True
+    return _native_number_type(values) or TEXT, True
 
 
 def _table_column_types(table: SqliteTable) -> tuple[list[str], list[str]]:
-    """Return the Postgres type of each column and a note for each text fallback."""
+    """Return the Postgres type of each column and a note for each fallback."""
     types, notes = [], []
     for column, declared in table.columns:
         postgres_type, fell_back = postgres_type_for(
@@ -126,7 +141,9 @@ def _table_column_types(table: SqliteTable) -> tuple[list[str], list[str]]:
         )
         types.append(postgres_type)
         if fell_back:
-            notes.append(f"{table.name}.{column}: {declared} -> text (values)")
+            notes.append(
+                f"{table.name}.{column}: {declared} -> {postgres_type} (values)"
+            )
     return types, notes
 
 

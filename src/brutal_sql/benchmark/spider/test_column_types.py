@@ -143,3 +143,13 @@ def test_choose_table_types_notes_text_fallbacks() -> None:
     types, notes = choose_table_types([flags], SpiderDatabase("t", {}, ()))
     assert types == {"flags": ["text"]}
     assert notes == ["flags.is_on: bool -> text (values)"]
+
+
+def test_postgres_type_for_falls_back_to_a_number_for_native_numbers() -> None:
+    assert postgres_type_for("DATE", [19680831, None]) == ("bigint", True)
+    assert postgres_type_for("DATE", [19680831, 1.5]) == ("double precision", True)
+
+
+def test_postgres_type_for_mixed_values_fall_back_to_text() -> None:
+    assert postgres_type_for("DATE", [19680831, "unknown"]) == ("text", True)
+    assert postgres_type_for("INT", [None, None, "x"]) == ("text", True)
