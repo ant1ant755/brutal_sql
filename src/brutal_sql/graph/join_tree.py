@@ -76,6 +76,7 @@ class JoinTree:
         self._check_edge_count()
         self._check_parents()
         self._check_connected()
+        self._check_inner_under_left()
         for edge in self.edges:
             _require_graph_edge(graph, edge)
         for table in self.tables:
@@ -139,6 +140,38 @@ class JoinTree:
                 f"join tree is disconnected: {missing!r} not reached from "
                 f"root {self.root!r}"
             )
+
+    def _check_inner_under_left(self) -> None:
+        """Reject an INNER edge under a LEFT edge that is not wrapped.
+
+        A LEFT JOIN B JOIN C (C joined to B, no brackets) silently turns the
+        LEFT into an inner join. An INNER edge is allowed under a LEFT edge
+        only when the nearest LEFT edge above it is wrapped, so the INNER edge
+        sits inside that LEFT edge's brackets.
+        """
+        reached_by = {edge.child_table: edge for edge in self.edges}
+        for edge in self.edges:
+            if edge.join_type is not JoinType.INNER:
+                continue
+            left = _nearest_left_above(reached_by, edge.parent_table)
+            if left is not None and not left.wrapped:
+                raise JoinTreeError(
+                    f"INNER edge {edge.edge_id!r} ({edge.parent_table} -> "
+                    f"{edge.child_table}) sits under LEFT edge {left.edge_id!r} "
+                    f"({left.parent_table} -> {left.child_table}), which is not "
+                    "wrapped; the INNER join would turn the LEFT join into an "
+                    "inner join"
+                )
+
+
+def _nearest_left_above(reached_by: dict[str, TreeEdge], table: str) -> TreeEdge | None:
+    """Return the closest LEFT edge on the path from the root down to table."""
+    while table in reached_by:
+        edge = reached_by[table]
+        if edge.join_type is JoinType.LEFT:
+            return edge
+        table = edge.parent_table
+    return None
 
 
 def _require_graph_edge(graph: Graph, tree_edge: TreeEdge) -> None:
