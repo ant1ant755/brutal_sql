@@ -54,6 +54,11 @@ class TreeEdge:
             raise JoinTreeError(f"join_type must be a JoinType: {self.join_type!r}")
         if not isinstance(self.wrapped, bool):
             raise JoinTreeError(f"wrapped must be a bool, got {self.wrapped!r}")
+        if self.join_type in (JoinType.ANTI, JoinType.SEMI) and not self.wrapped:
+            raise JoinTreeError(
+                f"{self.join_type} edge {self.edge_id!r} must be wrapped: its whole "
+                "branch sits inside its NOT EXISTS / EXISTS subquery"
+            )
 
 
 @dataclass(frozen=True)
