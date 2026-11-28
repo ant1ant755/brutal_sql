@@ -22,8 +22,12 @@ per object. Blank lines are ignored. Ids must be unique within a file.
 | `expected_rows` | no | result of `expected_sql` on the loaded data, as a list of rows (lists) |
 | `expected_tree` | no | object, filled later by the build tickets that need it |
 | `expected_shape` | no | object, filled later by the build tickets that need it |
+| `needs_review` | no | why the expected result is in doubt, e.g. how Postgres and the source database disagree |
 
 Unknown fields are rejected, so typos surface as errors.
+
+`expected_sql` runs with `search_path` set to the record's `schema`. Hand-made
+records qualify their table names anyway; Spider records do not.
 
 Example line:
 

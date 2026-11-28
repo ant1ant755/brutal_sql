@@ -86,3 +86,20 @@ declares `text` columns that point at `int` keys. Primary and foreign keys come
 from `tables.json`. A key Postgres refuses (duplicate values, a dangling
 reference, a non-unique target) is listed in the report with Postgres's reason,
 and the rest of the database still loads.
+
+## Converting the dev questions
+
+```bash
+set -a; source .env; set +a
+poetry run python -m brutal_sql.benchmark.spider.convert
+```
+
+This reloads the dev schemas, rewrites each dev question's SQL for Postgres (the
+rules are listed in `sql_rewrite.py`), runs it, and compares the result with
+the original SQLite database. It writes two gitignored files:
+
+- `data/benchmark/spider_dev.jsonl`: benchmark records (`source: spider`,
+  `licence: CC BY-SA 4.0`). When Postgres and SQLite disagree, the record keeps
+  the Postgres rows and sets `needs_review` to the difference.
+- `data/benchmark/spider_dev_rejected.jsonl`: questions whose SQL fails on
+  Postgres, with the error and a category.
