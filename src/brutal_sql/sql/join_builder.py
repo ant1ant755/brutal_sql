@@ -1,0 +1,127 @@
+"""Turn an inner JoinTree into a SELECT that runs on Postgres.
+
+The SQL selects every column of every table as alias.column, starts FROM the
+root and adds one JOIN ... ON ... per edge, walking outward from the root.
+Every table is schema-qualified and aliased by its graph name; a mirror table
+becomes a derived table holding only the referenced rows of its physical
+table. Identifiers are always double-quoted. The same tree always gives the
+same text.
+"""
+
+from collections import deque
+
+from brutal_sql.graph import (
+    EntityNode,
+    Graph,
+    JoinTree,
+    JoinType,
+    MirrorSource,
+    RowFilter,
+    TreeEdge,
+)
+
+
+class SqlBuildError(ValueError):
+    """Raised when a join tree cannot be turned into SQL."""
+
+
+def quote_identifier(name: str) -> str:
+    """Return name as a double-quoted SQL identifier, doubling inner quotes."""
+    if not isinstance(name, str) or not name:
+        raise SqlBuildError(f"identifier must be a non-empty string, got {name!r}")
+    return '"' + name.replace('"', '""') + '"'
+
+
+def build_join_sql(graph: Graph, tree: JoinTree) -> str:
+    """Return the SELECT for an all-INNER join tree of graph.
+
+    The tree is checked against the graph first, so an edge that is not in the
+    graph raises JoinTreeError before any SQL is built. Raises SqlBuildError
+    for a non-INNER edge or a mirror with an unsupported row filter.
+    """
+    if not isinstance(tree, JoinTree):
+        raise SqlBuildError(f"not a JoinTree: {tree!r}")
+    JoinTree(tree.root, tree.tables, tree.edges, graph=graph)
+    edges = _edges_outward(tree)
+    for edge in edges:
+        if edge.join_type is not JoinType.INNER:
+            raise SqlBuildError(
+                f"edge {edge.edge_id!r} is {edge.join_type}, which is not supported "
+                "yet; only INNER is"
+            )
+    tables = [tree.root, *(edge.child_table for edge in edges)]
+    lines = [_select_list(graph, tables), f"FROM {_source(graph, tree.root)}"]
+    lines += [
+        f"JOIN {_source(graph, edge.child_table)} ON {_join_condition(graph, edge)}"
+        for edge in edges
+    ]
+    return "\n".join(lines)
+
+
+def _edges_outward(tree: JoinTree) -> list[TreeEdge]:
+    """Return the tree's edges breadth-first from the root, in tree order."""
+    ordered: list[TreeEdge] = []
+    queue = deque([tree.root])
+    while queue:
+        parent = queue.popleft()
+        for edge in tree.edges:
+            if edge.parent_table == parent:
+                ordered.append(edge)
+                queue.append(edge.child_table)
+    return ordered
+
+
+def _select_list(graph: Graph, tables: list[str]) -> str:
+    """Return SELECT with every column of every table as alias.column."""
+    columns = [
+        f"{quote_identifier(table)}.{quote_identifier(attribute.name)}"
+        for table in tables
+        for attribute in graph.get_node(table).attributes
+    ]
+    return "SELECT " + ", ".join(columns)
+
+
+def _source(graph: Graph, table: str) -> str:
+    """Return the FROM/JOIN source of a table: schema-qualified, aliased."""
+    node: EntityNode = graph.get_node(table)
+    alias = quote_identifier(table)
+    if node.mirror_of is not None:
+        return f"({_mirror_select(graph.schema_name, node.mirror_of)}) AS {alias}"
+    return f"{quote_identifier(graph.schema_name)}.{alias} AS {alias}"
+
+
+def _mirror_select(schema: str, source: MirrorSource) -> str:
+    """Return the SELECT of a mirror's rows: physical rows that are referenced."""
+    if source.row_filter is not RowFilter.ONLY_REFERENCED_ROWS:
+        raise SqlBuildError(f"unsupported mirror row filter {source.row_filter!r}")
+    physical = f"{quote_identifier(schema)}.{quote_identifier(source.physical_table)}"
+    selected = ", ".join(
+        f"m.{quote_identifier(physical_column)} AS {quote_identifier(mirror_column)}"
+        for mirror_column, physical_column in source.column_mapping
+    )
+    return (
+        f"SELECT DISTINCT {selected} FROM {physical} AS e JOIN {physical} AS m "
+        f"ON e.{quote_identifier(source.referencing_column)} = "
+        f"m.{quote_identifier(source.referenced_column)}"
+    )
+
+
+def _join_condition(graph: Graph, tree_edge: TreeEdge) -> str:
+    """Return the ON condition: every column pair of the edge, joined by AND."""
+    parent = graph.get_node(tree_edge.parent_table)
+    matching = [
+        candidate
+        for candidate in parent.edges
+        if candidate.edge_id == tree_edge.edge_id
+        and candidate.target_table == tree_edge.child_table
+    ]
+    if not matching:
+        raise SqlBuildError(f"edge {tree_edge.edge_id!r} is not in the graph")
+    edge = matching[0]
+    parent_alias = quote_identifier(tree_edge.parent_table)
+    child_alias = quote_identifier(tree_edge.child_table)
+    return " AND ".join(
+        f"{child_alias}.{quote_identifier(child_column)} = "
+        f"{parent_alias}.{quote_identifier(parent_column)}"
+        for parent_column, child_column in edge.column_pairs
+    )
