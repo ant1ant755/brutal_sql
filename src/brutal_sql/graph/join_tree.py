@@ -78,6 +78,8 @@ class JoinTree:
         self._check_connected()
         for edge in self.edges:
             _require_graph_edge(graph, edge)
+        for table in self.tables:
+            physical_table_for(graph, table)
 
     def _check_tables(self, graph: Graph) -> None:
         """Require a non-empty set of unique graph tables that holds the root."""
@@ -157,3 +159,22 @@ def _require_graph_edge(graph: Graph, tree_edge: TreeEdge) -> None:
 def _edge_id_known(graph: Graph, edge_id: str) -> bool:
     """True when some edge of the graph carries this edge_id."""
     return any(edge.edge_id == edge_id for node in graph.nodes for edge in node.edges)
+
+
+def physical_table_for(graph: Graph, table: str) -> str:
+    """Return the physical table a tree table reads from.
+
+    A mirror node (e.g. managers) stands for its physical table (employee);
+    any other table stands for itself. Raises JoinTreeError if a mirror's
+    physical table is not in the graph, and NodeNotFoundError for an unknown
+    table.
+    """
+    node = graph.get_node(table)
+    if node.mirror_of is None:
+        return node.name
+    physical = node.mirror_of.physical_table
+    if physical not in {other.name for other in graph.nodes}:
+        raise JoinTreeError(
+            f"mirror {table!r} stands for {physical!r}, which is not in the graph"
+        )
+    return physical
