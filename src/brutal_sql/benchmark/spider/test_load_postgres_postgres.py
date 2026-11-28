@@ -114,11 +114,14 @@ def test_schema_graph_has_the_foreign_keys_of_tables_json(
 
 
 def make_broken_sqlite(path: Path) -> Path:
-    """Two tables whose rows break one key each way a key can fail."""
+    """Two tables whose rows break one key each way a key can fail.
+
+    parent also has a column named with % (as Spider's aircraft database does).
+    """
     connection = sqlite3.connect(path)
     connection.executescript("""
-        CREATE TABLE parent (id int, code text);
-        INSERT INTO parent VALUES (1, 'A'), (2, 'A');
+        CREATE TABLE parent (id int, code text, "%_change" real);
+        INSERT INTO parent VALUES (1, 'A', 0.5), (2, 'A', NULL);
         CREATE TABLE child (id int, parent_id int, parent_code text);
         INSERT INTO child VALUES (10, 1, 'A'), (11, 99, 'A');
         """)
