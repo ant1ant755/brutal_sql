@@ -47,7 +47,9 @@ def build_join_sql(graph: Graph, tree: JoinTree) -> str:
 
     The tree is checked against the graph first, so an edge that is not in the
     graph raises JoinTreeError before any SQL is built. Raises SqlBuildError
-    for another join type or a mirror with an unsupported row filter.
+    for another join type, a mirror with an unsupported row filter, a wrapped
+    edge to a leaf, an ANTI edge inside a bracketed branch, or an ANTI edge
+    with another ANTI edge below it.
     """
     if not isinstance(tree, JoinTree):
         raise SqlBuildError(f"not a JoinTree: {tree!r}")

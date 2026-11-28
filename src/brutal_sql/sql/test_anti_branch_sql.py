@@ -49,12 +49,26 @@ def test_two_anti_edges_are_joined_with_and() -> None:
 
 def test_anti_inside_a_bracketed_left_branch_is_rejected() -> None:
     graph = make_graph()
+    # customers LEFT (orders JOIN order_items) with order_items ANTI products
+    # inside the bracket: the NOT EXISTS would land in the outer WHERE.
     edges = (
         TreeEdge(ORDERS_CUSTOMER, "customers", "orders", JoinType.LEFT, wrapped=True),
+        TreeEdge(ITEMS_ORDER, "orders", "order_items"),
+        TreeEdge(ITEMS_PRODUCT, "order_items", "products", JoinType.ANTI, wrapped=True),
+    )
+    tree = JoinTree("customers", (*TABLES, "products"), edges, graph=graph)
+    with pytest.raises(SqlBuildError, match="inside a bracketed branch"):
+        build_join_sql(graph, tree)
+
+
+def test_anti_under_another_anti_is_rejected() -> None:
+    graph = make_graph()
+    edges = (
+        TreeEdge(ORDERS_CUSTOMER, "customers", "orders", JoinType.ANTI, wrapped=True),
         TreeEdge(ITEMS_ORDER, "orders", "order_items", JoinType.ANTI, wrapped=True),
     )
     tree = JoinTree("customers", TABLES, edges, graph=graph)
-    with pytest.raises(SqlBuildError):
+    with pytest.raises(SqlBuildError, match="ANTI edge below it"):
         build_join_sql(graph, tree)
 
 

@@ -59,8 +59,10 @@ def test_nothing_is_joined_to_the_anti_table_outside_not_exists(
             }
             sql = build_join_sql(graph, variant)
             outer = sql.split("WHERE NOT EXISTS")[0]
+            select = sql.split("\n")[0]
             for table in inside:
                 assert f'AS "{table}"' not in outer
+                assert f'"{table}".' not in select
             checked += 1
     assert checked > 0
 
