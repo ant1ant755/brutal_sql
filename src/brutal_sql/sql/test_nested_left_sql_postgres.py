@@ -60,7 +60,7 @@ def test_every_earlier_variant_is_still_generated(
     joins_shop_schema: ConnectionSettings,
 ) -> None:
     graph = fetch_schema_graph(joins_shop_schema)
-    for tree in find_all_join_trees(graph, 4):
+    for tree in find_all_join_trees(graph, 5):
         nested = generate_left_variants(graph, tree, nested_left=True)
         for variant in generate_left_variants(graph, tree):
             assert variant in nested

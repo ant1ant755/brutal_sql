@@ -68,7 +68,12 @@ def generate_left_variants(
 
 
 def edges_below(tree: JoinTree, edge: TreeEdge) -> list[TreeEdge]:
-    """Return every edge in the branch under edge's child, breadth-first."""
+    """Return every edge in the branch under edge's child, breadth-first.
+
+    Raises JoinTreeError if edge is not an edge of the tree.
+    """
+    if edge not in tree.edges:
+        raise JoinTreeError(f"edge {edge.edge_id!r} is not an edge of the tree")
     below: list[TreeEdge] = []
     tables = [edge.child_table]
     while tables:
@@ -86,17 +91,18 @@ def _left_edge_sets(
     Every edge below a chosen edge must be chosen too, and without
     nested_left a chosen edge may have no edges below it at all.
     """
+    branch = {edge: set(edges_below(tree, edge)) for edge in tree.edges}
     candidates = [
         edge
         for edge in tree.edges
         if is_tree_edge_outer_eligible(graph, edge)
-        and (nested_left or not edges_below(tree, edge))
+        and (nested_left or not branch[edge])
     ]
     return [
         chosen
         for size in range(1, len(candidates) + 1)
         for chosen in combinations(candidates, size)
-        if all(set(edges_below(tree, edge)) <= set(chosen) for edge in chosen)
+        if all(branch[edge] <= set(chosen) for edge in chosen)
     ]
 
 

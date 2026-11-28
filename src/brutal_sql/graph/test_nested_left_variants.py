@@ -81,3 +81,10 @@ def test_nested_left_still_rejects_a_non_inner_tree(
     left_tree = generate_left_variants(graph, chain)[0]
     with pytest.raises(JoinTreeError, match="all-INNER"):
         generate_left_variants(graph, left_tree, nested_left=True)
+
+
+def test_edges_below_rejects_an_edge_of_another_tree(graph: Graph) -> None:
+    chain = find_spanning_trees(graph, ["customers", "orders", "order_items"])[0]
+    other = find_spanning_trees(graph, ["order_items", "products"])[0]
+    with pytest.raises(JoinTreeError, match="not an edge of the tree"):
+        edges_below(chain, other.edges[0])
