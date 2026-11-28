@@ -64,6 +64,11 @@ def quote_identifier(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+def execute_statement(connection: Connection, statement: str) -> None:
+    """Run a statement without parameters; % is escaped for the driver."""
+    connection.exec_driver_sql(statement.replace("%", "%%"))
+
+
 def schema_name_for(db_id: str) -> str:
     """Return the Postgres schema name for a Spider db_id."""
     return SCHEMA_PREFIX + db_id.lower()
@@ -84,7 +89,7 @@ def copy_table(
     target = f"{quote_identifier(schema)}.{quote_identifier(table.name)}"
     names = [quote_identifier(column) for column, _ in table.columns]
     definitions = ", ".join(f"{n} {t}" for n, t in zip(names, types))
-    connection.exec_driver_sql(f"CREATE TABLE {target} ({definitions})")
+    execute_statement(connection, f"CREATE TABLE {target} ({definitions})")
     if table.rows:
         # Escape % in names: the driver treats it as a placeholder marker.
         escaped_target = target.replace("%", "%%")
@@ -140,7 +145,7 @@ def add_keys(
     for description, statement in _key_statements(schema, database):
         try:
             with connection.begin_nested():
-                connection.exec_driver_sql(statement)
+                execute_statement(connection, statement)
             added += 1
         except SQLAlchemyError as error:
             # Logged and reported: the tables and rows are loaded; only this key
@@ -160,10 +165,10 @@ def load_spider_database(
     """
     tables = read_sqlite_tables(sqlite_path)
     schema = schema_name_for(database.db_id)
-    connection.exec_driver_sql(
-        f"DROP SCHEMA IF EXISTS {quote_identifier(schema)} CASCADE"
+    execute_statement(
+        connection, f"DROP SCHEMA IF EXISTS {quote_identifier(schema)} CASCADE"
     )
-    connection.exec_driver_sql(f"CREATE SCHEMA {quote_identifier(schema)}")
+    execute_statement(connection, f"CREATE SCHEMA {quote_identifier(schema)}")
     types, type_changes = choose_table_types(tables, database)
     for table in tables:
         copy_table(connection, schema, table, types[table.name])
