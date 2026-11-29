@@ -42,6 +42,7 @@ def measures_graph(measures: int) -> Graph:
 
 
 def single(graph: Graph) -> JoinTree:
+    """The one-table tree over facts."""
     return JoinTree("facts", ("facts",), (), graph=graph)
 
 
@@ -80,9 +81,12 @@ def test_slot_sets_build_valid_shapes() -> None:
         assert AggregationShape(tree, (), slots, (), graph=graph)
 
 
-def test_measures_inside_an_anti_branch_are_left_out() -> None:
+@pytest.mark.parametrize("join_type", [JoinType.ANTI, JoinType.SEMI])
+def test_measures_inside_an_anti_or_semi_branch_are_left_out(
+    join_type: JoinType,
+) -> None:
     graph = make_roled_graph()
-    edge = TreeEdge(ORDERS_CUSTOMER, "customers", "orders", JoinType.ANTI, wrapped=True)
+    edge = TreeEdge(ORDERS_CUSTOMER, "customers", "orders", join_type, wrapped=True)
     tree = JoinTree("customers", ("customers", "orders"), (edge,), graph=graph)
     assert measure_columns(graph, tree) == [TableColumn("customers", "age")]
 
@@ -103,3 +107,8 @@ def test_a_non_tree_is_rejected() -> None:
     graph = measures_graph(2)
     with pytest.raises(JoinTreeError, match="not a JoinTree"):
         agg_slot_sets(graph, "facts", 1)  # type: ignore[arg-type]
+
+
+def test_measure_columns_rejects_a_non_tree() -> None:
+    with pytest.raises(JoinTreeError, match="not a JoinTree"):
+        measure_columns(measures_graph(2), "facts")  # type: ignore[arg-type]

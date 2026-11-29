@@ -3,7 +3,7 @@
 Rather than one candidate per function (SUM, AVG, MIN, MAX) per measure, each
 chosen measure gets one AggSlot whose function stays a placeholder ({agg1})
 until runtime, when the question picks it. COUNT is not a slot; it has its own
-candidates (see count candidates).
+candidates (ANT-54, M2.05 COUNT candidates).
 """
 
 from itertools import combinations
