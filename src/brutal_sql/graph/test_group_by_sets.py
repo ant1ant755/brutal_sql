@@ -9,6 +9,7 @@ from brutal_sql.graph import (
     Graph,
     GraphError,
     JoinTree,
+    JoinTreeError,
     JoinType,
     TableColumn,
     TreeEdge,
@@ -16,6 +17,7 @@ from brutal_sql.graph import (
     find_spanning_trees,
     group_by_sets,
 )
+from brutal_sql.graph.join_variants import reroot_tree
 from brutal_sql.graph.test_aggregation_shape import make_roled_graph
 from brutal_sql.graph.test_join_tree import ORDERS_CUSTOMER
 
@@ -105,3 +107,78 @@ def test_a_bad_max_groupby_is_rejected(cap: object) -> None:
     graph = wide_table_graph(2)
     with pytest.raises(GraphError, match="max_groupby must be an integer"):
         group_by_sets(graph, single(graph, "wide"), cap)  # type: ignore[arg-type]
+
+
+def two_tables_sharing_a_constraint_name() -> Graph:
+    """invoice and orders both name their customer key fk_customer."""
+
+    def node(name: str, columns: dict[str, ColumnRole]) -> EntityNode:
+        return EntityNode(
+            name, [EntityAttribute(c, c, role) for c, role in columns.items()]
+        )
+
+    key = ColumnRole.KEY
+    graph = Graph(
+        "s",
+        [
+            node("customer", {"id": key}),
+            node("invoice", {"id": key, "customer_id": key}),
+            node("orders", {"id": key, "customer_id": key}),
+        ],
+    )
+    for table in ("invoice", "orders"):
+        graph.add_foreign_key(
+            table, "customer_id", "customer", "id", "a", "b", edge_id="fk_customer"
+        )
+    return graph
+
+
+@pytest.mark.parametrize("root", ["customer", "orders"])
+def test_a_shared_constraint_name_drops_the_right_table_key(root: str) -> None:
+    graph = two_tables_sharing_a_constraint_name()
+    tree = reroot_tree(
+        graph, find_spanning_trees(graph, ["customer", "orders"])[0], root
+    )
+    assert eligible_group_columns(graph, tree) == [
+        TableColumn("customer", "id"),
+        TableColumn("orders", "id"),
+    ]
+
+
+def test_every_column_of_a_composite_key_is_dropped() -> None:
+    key = ColumnRole.KEY
+    parent = EntityNode(
+        "region", [EntityAttribute(c, c, key) for c in ("country", "code")]
+    )
+    child = EntityNode(
+        "store",
+        [EntityAttribute(c, c, key) for c in ("id", "country", "code")],
+    )
+    graph = Graph("s", [parent, child])
+    graph.add_composite_foreign_key(
+        "store",
+        ["country", "code"],
+        "region",
+        ["country", "code"],
+        "a",
+        "b",
+        edge_id="store_region",
+    )
+    tree = find_spanning_trees(graph, ["region", "store"])[0]
+    assert eligible_group_columns(graph, tree) == [
+        TableColumn("region", "code"),
+        TableColumn("region", "country"),
+        TableColumn("store", "id"),
+    ]
+
+
+@pytest.mark.parametrize("function", [eligible_group_columns, group_by_sets])
+def test_a_non_tree_is_rejected(function: object) -> None:
+    graph = make_roled_graph()
+    arguments = (
+        (graph, "orders")
+        if function is eligible_group_columns
+        else (graph, "orders", 1)
+    )
+    with pytest.raises(JoinTreeError, match="not a JoinTree"):
+        function(*arguments)  # type: ignore[operator]

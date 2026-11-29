@@ -13,6 +13,7 @@ from brutal_sql.graph import (
     find_spanning_trees,
     group_by_sets,
 )
+from brutal_sql.graph.join_variants import reroot_tree
 
 pytestmark = pytest.mark.postgres
 
@@ -31,17 +32,31 @@ def test_customer_join_orders_keeps_only_customer_id(
     assert ORDERS_CUSTOMER_ID not in used
 
 
+def test_the_self_join_keeps_managers_id_over_manager_id(
+    joins_shop_schema: ConnectionSettings,
+) -> None:
+    graph = fetch_schema_graph(joins_shop_schema)
+    for root in ("employee", "managers"):
+        tree = reroot_tree(
+            graph, find_spanning_trees(graph, ["employee", "managers"])[0], root
+        )
+        used = {column for group in group_by_sets(graph, tree, 1) for column in group}
+        assert TableColumn("managers", "id") in used
+        assert TableColumn("employee", "manager_id") not in used
+
+
 def test_no_set_holds_a_text_or_measure_column(
     joins_shop_schema: ConnectionSettings,
 ) -> None:
     graph = fetch_schema_graph(joins_shop_schema)
     roles = {
-        TableColumn(node.name, a.name): a.role
+        TableColumn(node.name, attribute.name): attribute.role
         for node in graph.nodes
-        for a in node.attributes
+        for attribute in node.attributes
     }
     for tree in find_all_join_trees(graph, 3):
         for group in group_by_sets(graph, tree, 2):
             assert all(
-                roles[c] not in (ColumnRole.TEXT, ColumnRole.MEASURE) for c in group
+                roles[column] not in (ColumnRole.TEXT, ColumnRole.MEASURE)
+                for column in group
             )
