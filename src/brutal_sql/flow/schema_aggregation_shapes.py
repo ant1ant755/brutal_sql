@@ -14,6 +14,7 @@ from brutal_sql.flow.size_estimate import (
     require_max_candidates,
 )
 from brutal_sql.graph import Graph, GraphError
+from brutal_sql.graph.group_by_sets import require_cap
 
 
 class CandidateLimitError(GraphError):
@@ -33,6 +34,8 @@ def generate_schema_aggregation_shapes(
     is over max_candidates, and GraphError for a bad cap or max_candidates.
     """
     require_max_candidates(max_candidates)
+    require_cap(max_groupby, "max_groupby")
+    require_cap(max_aggs, "max_aggs")
     trees = find_all_join_variants(graph, max_tables)
     rows = estimate_trees(graph, trees, max_groupby, max_aggs)
     estimate = sum(row.total for row in rows)

@@ -11,6 +11,7 @@ from brutal_sql.flow import (
     schema_aggregation_shapes,
     shape_bound,
 )
+from brutal_sql.flow.size_estimate import estimate_trees
 from brutal_sql.flow.test_aggregation_shapes import keyed_graph
 from brutal_sql.graph import (
     ColumnRole,
@@ -70,7 +71,7 @@ def test_a_run_over_the_limit_raises_before_building_a_shape(
 def test_a_run_at_the_limit_goes_ahead() -> None:
     # 1 join tree + (1 + 12) x (1 + 11) shapes = 157 candidates
     shapes = generate_schema_aggregation_shapes(
-        wide_graph(), 1, 1, 1, max_candidates=300
+        wide_graph(), 1, 1, 1, max_candidates=157
     )
     assert shapes
     assert MAX_CANDIDATES == 1_000_000
@@ -93,3 +94,19 @@ def test_bad_caps_are_rejected(max_groupby: object, max_aggs: object) -> None:
 def test_a_non_tree_is_rejected() -> None:
     with pytest.raises(JoinTreeError, match="not a JoinTree"):
         shape_bound(wide_graph(), "facts", 1, 1)  # type: ignore[arg-type]
+
+
+def test_one_below_the_estimate_raises() -> None:
+    with pytest.raises(CandidateLimitError, match="estimated 157 candidates"):
+        generate_schema_aggregation_shapes(wide_graph(), 1, 1, 1, max_candidates=156)
+
+
+def test_estimate_trees_of_no_trees_is_empty() -> None:
+    assert estimate_trees(wide_graph(), [], 1, 1) == []
+
+
+def test_estimate_trees_rejects_a_bad_cap() -> None:
+    graph = wide_graph()
+    tree = JoinTree("facts", ("facts",), (), graph=graph)
+    with pytest.raises(GraphError, match="max_aggs must be an integer"):
+        estimate_trees(graph, [tree], 1, -1)
