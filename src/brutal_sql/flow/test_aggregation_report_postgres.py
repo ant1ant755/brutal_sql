@@ -80,19 +80,23 @@ def repeated_by_paths(
     for edge in joins:
         neighbours.setdefault(edge.parent_table, set()).add(edge.child_table)
         neighbours.setdefault(edge.child_table, set()).add(edge.parent_table)
-    stack, seen = [(start, False)], {start}
+    stack, seen = [start], {start}
     while stack:
-        table, crossed = stack.pop()
+        table = stack.pop()
         for other in neighbours.get(table, set()) - seen:
             seen.add(other)
-            if crossed or (table, other) in steps:
+            if (table, other) in steps:
                 return True
-            stack.append((other, False))
+            stack.append(other)
     return False
 
 
 def foreign_key_columns(graph: Graph, joins: list[TreeEdge]) -> set[tuple[str, str]]:
-    """The key columns of every join between two output tables."""
+    """The key columns of every join between two output tables.
+
+    This rule is restated from the M2.03 ticket (a forward edge holds the key
+    on its parent, a backward edge on its child), not re-derived.
+    """
     columns = set()
     for tree_edge in joins:
         edge = graph_edge(graph, tree_edge)

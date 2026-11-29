@@ -54,3 +54,9 @@ def test_bad_caps_are_rejected(
         count_aggregation_shapes(
             wide_graph(), max_tables, max_groupby, max_aggs  # type: ignore[arg-type]
         )
+
+
+@pytest.mark.parametrize("max_tables", [1.5, "2", None, True])
+def test_a_non_integer_max_tables_is_a_graph_error(max_tables: object) -> None:
+    with pytest.raises(GraphError, match="max_tables"):
+        count_aggregation_shapes(wide_graph(), max_tables, 1, 1)  # type: ignore

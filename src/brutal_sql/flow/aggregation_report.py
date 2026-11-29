@@ -50,8 +50,9 @@ def count_aggregation_shapes(
     """
     require_cap(max_groupby, "max_groupby")
     require_cap(max_aggs, "max_aggs")
+    trees = find_all_join_variants(graph, max_tables)
     rows = {size: AggregationCountRow(size) for size in range(1, max_tables + 1)}
-    for tree in find_all_join_variants(graph, max_tables):
+    for tree in trees:
         row = rows[len(tree.tables)]
         _add_tree(row, graph, tree, max_groupby, max_aggs)
     return list(rows.values())
