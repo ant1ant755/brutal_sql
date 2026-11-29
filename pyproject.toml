@@ -13,7 +13,7 @@ dependencies = [
 [tool.poetry]
 packages = [{ include = "brutal_sql", from = "src" }]
 # Tests live next to their code; keep them out of built packages.
-exclude = ["src/**/test_*.py", "src/**/conftest.py"]
+exclude = ["src/**/test_*.py", "src/**/test_*.json", "src/**/conftest.py"]
 
 [tool.black]
 line-length = 88

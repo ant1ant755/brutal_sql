@@ -1,0 +1,71 @@
+{
+  "format_version": 1,
+  "schema_name": "joins_shop",
+  "tables": {
+    "complaints": {
+      "type": "entity"
+    },
+    "customer": {
+      "type": "entity"
+    },
+    "employee": {
+      "type": "entity"
+    },
+    "order_items": {
+      "type": "entity"
+    },
+    "orders": {
+      "type": "entity"
+    },
+    "products": {
+      "type": "dimension"
+    },
+    "managers": {
+      "type": "entity"
+    }
+  },
+  "edges": {
+    "complaints_customer_id_fkey": {
+      "from_table": "complaints",
+      "to_table": "customer",
+      "verb_forward": "filed by",
+      "verb_backward": "filed",
+      "role_name": null
+    },
+    "complaints_order_id_fkey": {
+      "from_table": "complaints",
+      "to_table": "orders",
+      "verb_forward": "is about",
+      "verb_backward": "received",
+      "role_name": null
+    },
+    "employee_manager_id_fkey": {
+      "from_table": "employee",
+      "to_table": "managers",
+      "verb_forward": "reports to",
+      "verb_backward": "manages",
+      "role_name": "manager"
+    },
+    "order_items_order_id_fkey": {
+      "from_table": "order_items",
+      "to_table": "orders",
+      "verb_forward": "belongs to",
+      "verb_backward": "contains",
+      "role_name": null
+    },
+    "order_items_product_id_fkey": {
+      "from_table": "order_items",
+      "to_table": "products",
+      "verb_forward": "is for",
+      "verb_backward": "appears in",
+      "role_name": null
+    },
+    "orders_customer_id_fkey": {
+      "from_table": "orders",
+      "to_table": "customer",
+      "verb_forward": "placed by",
+      "verb_backward": "placed",
+      "role_name": null
+    }
+  }
+}
