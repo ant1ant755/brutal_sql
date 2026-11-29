@@ -3,6 +3,21 @@
 LEFT keeps the parent side of an edge, so the root matters: the same edges
 rooted at customer or at complaints keep different rows. Each variant is a
 new JoinTree; the input tree is never changed.
+
+Join types that are never generated, on purpose:
+
+| Type            | Why not generated                                      |
+| --------------- | ------------------------------------------------------ |
+| RIGHT JOIN      | It is a LEFT JOIN written from the other side. The     |
+|                 | generator already makes that LEFT join from the other  |
+|                 | root.                                                  |
+| FULL OUTER JOIN | Questions almost never ask for "both sides, matched or |
+|                 | not". Can be added later if the benchmark needs it.    |
+| CROSS JOIN      | Every join follows a foreign key. A join with no key   |
+|                 | relationship is a cartesian product.                   |
+
+JoinType has no member for them, and flow/test_no_excluded_joins_postgres.py
+checks the SQL of every generated tree.
 """
 
 from collections import deque
