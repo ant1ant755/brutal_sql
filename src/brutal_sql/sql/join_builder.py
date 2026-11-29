@@ -5,8 +5,9 @@ root and adds one JOIN ... ON ... (or LEFT JOIN for a LEFT edge) per edge,
 walking outward from the root, so the kept side of a LEFT join is always
 written first. A wrapped edge writes its child's whole branch in brackets:
 LEFT JOIN (orders JOIN order_items ON ...) ON ... An ANTI edge keeps the
-parent rows with no match: WHERE NOT EXISTS (SELECT 1 FROM child WHERE ...),
-and its child's columns are left out of the SELECT.
+parent rows with no match: WHERE NOT EXISTS (SELECT 1 FROM child JOIN its
+branch ... WHERE ...); the child's whole branch lives in the subquery and its
+columns are left out of the SELECT.
 Every table is schema-qualified and aliased by its graph name; a mirror table
 becomes a derived table holding only the referenced rows of its physical
 table. Identifiers are always double-quoted. The same tree always gives the
@@ -23,6 +24,7 @@ from brutal_sql.graph import (
     MirrorSource,
     RowFilter,
     TreeEdge,
+    edges_below,
 )
 
 JOIN_KEYWORDS = {JoinType.INNER: "JOIN", JoinType.LEFT: "LEFT JOIN"}
@@ -45,7 +47,9 @@ def build_join_sql(graph: Graph, tree: JoinTree) -> str:
 
     The tree is checked against the graph first, so an edge that is not in the
     graph raises JoinTreeError before any SQL is built. Raises SqlBuildError
-    for another join type or a mirror with an unsupported row filter.
+    for another join type, a mirror with an unsupported row filter, a wrapped
+    edge to a leaf, an ANTI edge inside a bracketed branch, or an ANTI edge
+    with another ANTI edge below it.
     """
     if not isinstance(tree, JoinTree):
         raise SqlBuildError(f"not a JoinTree: {tree!r}")
@@ -91,20 +95,35 @@ def _anti_edges(tree: JoinTree) -> list[TreeEdge]:
 
 
 def _not_exists(graph: Graph, tree: JoinTree, edge: TreeEdge) -> str:
-    """Return NOT EXISTS (SELECT 1 FROM child WHERE join condition).
+    """Return NOT EXISTS (SELECT 1 FROM child [JOIN branch...] WHERE condition).
 
-    NOT EXISTS, never NOT IN: one NULL in a NOT IN list makes it match
-    nothing. Raises SqlBuildError when the ANTI child has a branch below it.
+    The ANTI child's whole branch is joined inside the subquery, so nothing
+    below it is joined in the outer query. NOT EXISTS, never NOT IN: one NULL
+    in a NOT IN list makes it match nothing. Raises SqlBuildError for an ANTI
+    edge inside a bracketed LEFT branch or an ANTI edge inside the branch.
     """
-    if any(other.parent_table == edge.child_table for other in tree.edges):
+    if _inside_wrapped_branch(tree, edge):
         raise SqlBuildError(
-            f"ANTI edge {edge.edge_id!r} has edges below {edge.child_table!r}; "
-            "an ANTI join against a whole branch is not supported yet"
+            f"ANTI edge {edge.edge_id!r} sits inside a bracketed branch, which is "
+            "not supported"
         )
-    return (
-        f"NOT EXISTS (SELECT 1 FROM {_source(graph, edge.child_table)} "
-        f"WHERE {_join_condition(graph, edge)})"
-    )
+    branch = _join_clauses(graph, tree, edge.child_table)
+    if any(e.join_type is JoinType.ANTI for e in edges_below(tree, edge)):
+        raise SqlBuildError(f"ANTI edge {edge.edge_id!r} has an ANTI edge below it")
+    source = " ".join([_source(graph, edge.child_table), *branch])
+    return f"NOT EXISTS (SELECT 1 FROM {source} WHERE {_join_condition(graph, edge)})"
+
+
+def _inside_wrapped_branch(tree: JoinTree, edge: TreeEdge) -> bool:
+    """True when a wrapped edge sits above edge on the path from the root."""
+    reached_by = {other.child_table: other for other in tree.edges}
+    table = edge.parent_table
+    while table in reached_by:
+        above = reached_by[table]
+        if above.wrapped:
+            return True
+        table = above.parent_table
+    return False
 
 
 def _join_clauses(graph: Graph, tree: JoinTree, start: str) -> list[str]:

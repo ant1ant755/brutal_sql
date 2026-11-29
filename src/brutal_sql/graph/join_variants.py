@@ -156,23 +156,27 @@ def _with_left_edges(
     return JoinTree(tree.root, tree.tables, edges, graph=graph)
 
 
-def generate_anti_variants(graph: Graph, tree: JoinTree) -> list[JoinTree]:
+def generate_anti_variants(
+    graph: Graph, tree: JoinTree, *, anti_branches: bool = False
+) -> list[JoinTree]:
     """Return every single-edge ANTI variant of an all-INNER tree.
 
     For each root (tables by name), the tree is re-rooted and each eligible
-    edge (see join_rules) whose child is a leaf becomes ANTI with
-    wrapped=True: keep the parent rows that have no matching child (NOT
-    EXISTS). One ANTI edge per variant; an ANTI edge over a whole branch comes
-    later. Raises JoinTreeError if the tree has a non-INNER edge.
+    edge (see join_rules) becomes ANTI with wrapped=True: keep the parent rows
+    that have no matching child (NOT EXISTS). One ANTI edge per variant. By
+    default only edges whose child is a leaf are used; with anti_branches=True
+    an edge with a branch below it is used too, and the whole branch stays
+    INNER inside the NOT EXISTS (customers who never ordered a product).
+    Raises JoinTreeError if the tree has a non-INNER edge.
     """
     _require_all_inner(tree, "ANTI")
     variants = []
     for root in sorted(tree.tables):
         rooted = reroot_tree(graph, tree, root)
         for edge in rooted.edges:
-            if edges_below(rooted, edge) or not is_tree_edge_outer_eligible(
-                graph, edge
-            ):
+            if not is_tree_edge_outer_eligible(graph, edge):
+                continue
+            if edges_below(rooted, edge) and not anti_branches:
                 continue
             anti = replace(edge, join_type=JoinType.ANTI, wrapped=True)
             edges = tuple(anti if e == edge else e for e in rooted.edges)
