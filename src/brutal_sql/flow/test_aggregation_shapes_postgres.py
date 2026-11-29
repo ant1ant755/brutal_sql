@@ -28,29 +28,51 @@ Pair = tuple[str, str | None]
 Row = tuple[tuple[Pair, ...], tuple[tuple[str, str, str], ...], tuple[Pair, ...]]
 
 
-def brute_force_shapes(graph: Graph) -> list[Row]:
-    """customer JOIN orders, max_groupby 1, max_aggs 1, rules written by hand."""
-    columns = [
+Column = tuple[str, str, str]
+
+
+def shop_columns(graph: Graph) -> list[Column]:
+    """Every (table, column, role) of customer and orders."""
+    return [
         (table, attribute.name, attribute.role.value)
         for table in ("customer", "orders")
         for attribute in graph.get_node(table).attributes
     ]
+
+
+def group_choices(columns: list[Column]) -> list[tuple[Pair, ...]]:
+    """No group, or one key/category/date column other than the joining FK."""
     groupable = [
         (table, name)
         for table, name, role in columns
         if role in ("key", "category", "date")
         and (table, name) != ("orders", "customer_id")
     ]
-    # customer rows repeat once per order, so only orders measures get a slot
-    items = [((), ())]
+    return [()] + [(column,) for column in groupable]
+
+
+def item_choices(columns: list[Column]) -> list[tuple[tuple, tuple]]:
+    """No item, one slot on an orders measure, or one distinct id count.
+
+    customer rows repeat once per order, so only orders measures get a slot.
+    """
+    items: list[tuple[tuple, tuple]] = [((), ())]
     items += [
-        ((("agg1", t, n),), ())
-        for t, n, role in columns
-        if role == "measure" and t == "orders"
+        ((("agg1", table, name),), ())
+        for table, name, role in columns
+        if role == "measure" and table == "orders"
     ]
     items += [((), ((table, "id"),)) for table in ("customer", "orders")]
+    return items
+
+
+def brute_force_shapes(graph: Graph) -> list[Row]:
+    """customer JOIN orders, max_groupby 1, max_aggs 1, rules written by hand."""
+    columns = shop_columns(graph)
     rows = []
-    for group, (slots, counts) in product([()] + [(c,) for c in groupable], items):
+    for group, (slots, counts) in product(
+        group_choices(columns), item_choices(columns)
+    ):
         if (group or slots or counts) and not set(group) & set(counts):
             rows.append((group, slots, counts))
     return sorted(rows)
