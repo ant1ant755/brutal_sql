@@ -1,0 +1,88 @@
+"""Turn an AggregationShape into a SQL template with named AGG slots.
+
+The template is real SQL except for each AGG slot's function name, which
+stays as {aggN} until the question picks it at runtime:
+
+    SELECT "customer"."country", {agg1}("orders"."total_amount") AS "agg1",
+    COUNT(DISTINCT "orders"."id") AS "count_orders"
+    FROM ... JOIN ... GROUP BY "customer"."country"
+
+FROM, JOIN and EXISTS come from the join builder, so the joins are the same
+as the plain join tree's. GROUP BY is left out when there is no group column,
+which gives a single total row. fill_agg_slots puts SUM, AVG, MIN or MAX in
+every slot and accepts nothing else.
+"""
+
+import re
+from collections.abc import Mapping
+
+from brutal_sql.graph import AggregationShape, AggSlot, CountItem, Graph, TableColumn
+from brutal_sql.sql.join_builder import (
+    SqlBuildError,
+    build_from_lines,
+    quote_identifier,
+)
+
+AGG_FUNCTIONS = frozenset({"SUM", "AVG", "MIN", "MAX"})
+SLOT_PATTERN = re.compile(r"\{(agg[1-9][0-9]*)\}")
+
+
+def build_aggregation_sql(graph: Graph, shape: AggregationShape) -> str:
+    """Return the SQL template for an aggregation shape of graph.
+
+    Raises SqlBuildError if shape is not an AggregationShape, and what the
+    join builder raises for its tree.
+    """
+    if not isinstance(shape, AggregationShape):
+        raise SqlBuildError(f"not an AggregationShape: {shape!r}")
+    groups = [_column(column) for column in shape.group_columns]
+    selected = [
+        *groups,
+        *(_slot_expression(slot) for slot in shape.agg_slots),
+        *(_count_expression(item) for item in shape.count_items),
+    ]
+    lines = ["SELECT " + ", ".join(selected), *build_from_lines(graph, shape.tree)]
+    if groups:
+        lines.append("GROUP BY " + ", ".join(groups))
+    return "\n".join(lines)
+
+
+def fill_agg_slots(template: str, functions: Mapping[str, str]) -> str:
+    """Return template with each {aggN} replaced by its function from functions.
+
+    Raises SqlBuildError if a slot in the template has no function, a function
+    is not SUM, AVG, MIN or MAX, or functions names a slot the template lacks.
+    """
+    slots = set(SLOT_PATTERN.findall(template))
+    missing = sorted(slots - set(functions))
+    if missing:
+        raise SqlBuildError(f"no function for slot(s) {', '.join(missing)}")
+    unknown = sorted(set(functions) - slots)
+    if unknown:
+        raise SqlBuildError(f"template has no slot(s) {', '.join(unknown)}")
+    for slot, function in functions.items():
+        if function not in AGG_FUNCTIONS:
+            raise SqlBuildError(
+                f"slot {slot} function must be one of SUM, AVG, MIN, MAX, "
+                f"got {function!r}"
+            )
+    return SLOT_PATTERN.sub(lambda match: functions[match.group(1)], template)
+
+
+def _column(column: TableColumn) -> str:
+    """Return "table"."column"."""
+    return f"{quote_identifier(column.table)}.{quote_identifier(column.column)}"
+
+
+def _slot_expression(slot: AggSlot) -> str:
+    """Return {aggN}("table"."column") AS "aggN"."""
+    column = _column(TableColumn(slot.table, slot.column))
+    return f"{slot.placeholder}({column}) AS {quote_identifier(slot.slot_id)}"
+
+
+def _count_expression(item: CountItem) -> str:
+    """Return COUNT(DISTINCT key) AS "count_t", or COUNT(*) AS "count_t_rows"."""
+    if item.counts_rows:
+        return f"COUNT(*) AS {quote_identifier(f'count_{item.table}_rows')}"
+    key = _column(TableColumn(item.table, item.key_column))
+    return f"COUNT(DISTINCT {key}) AS {quote_identifier(f'count_{item.table}')}"

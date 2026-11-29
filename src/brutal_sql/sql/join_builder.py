@@ -54,18 +54,26 @@ def build_join_sql(graph: Graph, tree: JoinTree) -> str:
     ANTI or SEMI edge inside a bracketed branch, or an ANTI or SEMI edge with
     another ANTI or SEMI edge below it.
     """
+    from_lines = build_from_lines(graph, tree)
+    return "\n".join([_select_list(graph, output_tables(tree)), *from_lines])
+
+
+def build_from_lines(graph: Graph, tree: JoinTree) -> list[str]:
+    """Return the FROM, JOIN and WHERE (NOT) EXISTS lines of a join tree's SELECT.
+
+    Checks the tree against the graph first and raises as build_join_sql does.
+    """
     if not isinstance(tree, JoinTree):
         raise SqlBuildError(f"not a JoinTree: {tree!r}")
     JoinTree(tree.root, tree.tables, tree.edges, graph=graph)
     lines = [
-        _select_list(graph, output_tables(tree)),
         f"FROM {_source(graph, tree.root)}",
         *_join_clauses(graph, tree, tree.root),
     ]
     conditions = [_subquery(graph, tree, edge) for edge in _filter_edges(tree)]
     if conditions:
         lines.append("WHERE " + " AND ".join(conditions))
-    return "\n".join(lines)
+    return lines
 
 
 def _filter_edges(tree: JoinTree) -> list[TreeEdge]:

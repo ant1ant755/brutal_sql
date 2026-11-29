@@ -1,5 +1,23 @@
 """SQL text built from join trees of the schema graph."""
 
-from brutal_sql.sql.join_builder import SqlBuildError, build_join_sql, quote_identifier
+from brutal_sql.sql.aggregation_builder import (
+    AGG_FUNCTIONS,
+    build_aggregation_sql,
+    fill_agg_slots,
+)
+from brutal_sql.sql.join_builder import (
+    SqlBuildError,
+    build_from_lines,
+    build_join_sql,
+    quote_identifier,
+)
 
-__all__ = ["SqlBuildError", "build_join_sql", "quote_identifier"]
+__all__ = [
+    "AGG_FUNCTIONS",
+    "SqlBuildError",
+    "build_aggregation_sql",
+    "build_from_lines",
+    "build_join_sql",
+    "fill_agg_slots",
+    "quote_identifier",
+]
