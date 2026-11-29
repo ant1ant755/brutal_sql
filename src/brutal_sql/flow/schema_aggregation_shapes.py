@@ -13,7 +13,7 @@ from brutal_sql.flow.size_estimate import (
     estimate_trees,
     require_max_candidates,
 )
-from brutal_sql.graph import Graph, GraphError
+from brutal_sql.graph import Graph, GraphError, JoinTree
 from brutal_sql.graph.group_by_sets import require_cap
 
 
@@ -21,16 +21,16 @@ class CandidateLimitError(GraphError):
     """Raised when a run's estimated candidates are over max_candidates."""
 
 
-def generate_schema_aggregation_shapes(
+def check_candidate_limit(
     graph: Graph,
     max_tables: int,
     max_groupby: int,
     max_aggs: int,
     max_candidates: int = MAX_CANDIDATES,
-) -> list[NamedShape]:
-    """Return the aggregation shapes of every join tree of 1 to max_tables tables.
+) -> list[JoinTree]:
+    """Return the join trees of a run whose estimate is within max_candidates.
 
-    Raises CandidateLimitError, before building any shape, when the estimate
+    Raises CandidateLimitError, without building any shape, when the estimate
     is over max_candidates, and GraphError for a bad cap or max_candidates.
     """
     require_max_candidates(max_candidates)
@@ -45,6 +45,24 @@ def generate_schema_aggregation_shapes(
             f"{max_candidates:,}: lower max_tables ({max_tables}), max_groupby "
             f"({max_groupby}) or max_aggs ({max_aggs}), or raise max_candidates"
         )
+    return trees
+
+
+def generate_schema_aggregation_shapes(
+    graph: Graph,
+    max_tables: int,
+    max_groupby: int,
+    max_aggs: int,
+    max_candidates: int = MAX_CANDIDATES,
+) -> list[NamedShape]:
+    """Return the aggregation shapes of every join tree of 1 to max_tables tables.
+
+    Raises CandidateLimitError, before building any shape, when the estimate
+    is over max_candidates, and GraphError for a bad cap or max_candidates.
+    """
+    trees = check_candidate_limit(
+        graph, max_tables, max_groupby, max_aggs, max_candidates
+    )
     return [
         shape
         for tree in trees

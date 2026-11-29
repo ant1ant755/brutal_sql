@@ -2,8 +2,12 @@
 
 Pick a schema, max_tables and (optionally) an annotations file, then show the
 M1.26 count table and every distinct join tree, grouped by size and type,
-each with its SQL. An incomplete ontology shows the validator's error and no
-trees. Errors name a database only by host, port and name.
+each with its SQL. Below them, the aggregation section (max_groupby and
+max_aggs) shows the M2.10 report and, for a chosen tree, its aggregation
+shapes, which can be run. The inputs are kept after "Show join trees", so
+choosing a tree or running a shape keeps the page. An incomplete ontology
+shows the validator's error and no trees. Errors name a database only by
+host, port and name.
 """
 
 import logging
@@ -18,6 +22,7 @@ from brutal_sql.flow.join_tree_view import group_trees, load_join_graph
 from brutal_sql.flow.join_trees import find_all_join_variants
 from brutal_sql.graph import Graph, canonical_key
 from brutal_sql.sql import build_join_sql
+from brutal_sql.ui.aggregation_section import read_caps, show_aggregation
 
 logger = logging.getLogger(__name__)
 
@@ -89,9 +94,13 @@ def show_trees(graph: Graph, max_tables: int) -> None:
 def render_join_trees_page() -> None:
     """Render the page."""
     st.title(PAGE_TITLE)
-    schema, max_tables, annotations, left_out, go = read_inputs()
-    if not go:
+    *inputs, go = read_inputs()
+    caps = read_caps()
+    if go:
+        st.session_state["join_inputs"] = tuple(inputs)
+    if "join_inputs" not in st.session_state:
         return
+    schema, max_tables, annotations, left_out = st.session_state["join_inputs"]
     if not schema:
         st.info("Enter a schema name.")
         return
@@ -100,3 +109,4 @@ def render_join_trees_page() -> None:
         return
     show_counts(graph, max_tables)
     show_trees(graph, max_tables)
+    show_aggregation(graph, schema, max_tables, caps)
