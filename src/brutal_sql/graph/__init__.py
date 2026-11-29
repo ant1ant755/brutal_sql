@@ -1,5 +1,12 @@
 """Graph ontology of a database schema: entities, attributes and join edges."""
 
+from brutal_sql.graph.aggregation_shape import (
+    AggregationShape,
+    AggregationShapeError,
+    AggSlot,
+    CountItem,
+    TableColumn,
+)
 from brutal_sql.graph.annotation_apply import apply_annotations
 from brutal_sql.graph.annotations import (
     TODO_MARKER,
@@ -68,6 +75,11 @@ from brutal_sql.graph.spanning_trees import (
 )
 
 __all__ = [
+    "AggSlot",
+    "AggregationShape",
+    "AggregationShapeError",
+    "CountItem",
+    "TableColumn",
     "CanonicalKey",
     "canonical_key",
     "unique_join_trees",
