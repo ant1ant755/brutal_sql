@@ -20,6 +20,7 @@ from brutal_sql.flow.join_report import (
 from brutal_sql.flow.join_trees import find_all_join_trees, find_all_join_variants
 from brutal_sql.flow.schema_aggregation_shapes import (
     CandidateLimitError,
+    check_candidate_limit,
     generate_schema_aggregation_shapes,
 )
 from brutal_sql.flow.schema_to_graph import (
@@ -42,6 +43,7 @@ __all__ = [
     "count_aggregation_shapes",
     "format_aggregation_counts",
     "CandidateLimitError",
+    "check_candidate_limit",
     "MAX_CANDIDATES",
     "SizeEstimateRow",
     "estimate_candidates",
