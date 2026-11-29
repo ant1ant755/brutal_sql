@@ -46,6 +46,7 @@ def _node_to_dict(node: EntityNode) -> dict[str, Any]:
         "edges": [_edge_to_dict(edge) for edge in node.edges],
         "mirror_of": _mirror_to_dict(node.mirror_of),
         "table_type": None if node.table_type is None else node.table_type.value,
+        "primary_key": list(node.primary_key),
     }
 
 
@@ -105,7 +106,10 @@ def _node_from_dict(data: dict[str, Any]) -> EntityNode:
     edges = [_edge_from_dict(edge) for edge in data["edges"]]
     mirror_of = _mirror_from_dict(data.get("mirror_of"))
     table_type = _table_type_from_value(data.get("table_type"))
-    return EntityNode(data["name"], attributes, edges, mirror_of, table_type)
+    primary_key = tuple(data.get("primary_key", ()))
+    return EntityNode(
+        data["name"], attributes, edges, mirror_of, table_type, primary_key
+    )
 
 
 def _table_type_from_value(value: object) -> TableType | None:

@@ -139,6 +139,7 @@ class EntityNode:
     mirror_of is set on a mirror node, a graph-only copy of a self-referencing
     table; it says how to rebuild the mirror from the physical table.
     table_type is None until the ontology annotations give the table a type.
+    primary_key names the primary key columns, in key order; () when unknown.
     """
 
     name: str
@@ -146,11 +147,13 @@ class EntityNode:
     edges: list[Edge] = field(default_factory=list)
     mirror_of: MirrorSource | None = None
     table_type: TableType | None = None
+    primary_key: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         require_text(self.name, "name")
         self._check_attributes()
         self._check_mirror_of()
+        self._check_primary_key()
         if self.table_type is not None and not isinstance(self.table_type, TableType):
             raise GraphError(f"table_type must be a TableType, got {self.table_type!r}")
         initial_edges = list(self.edges)
@@ -169,6 +172,19 @@ class EntityNode:
         names = [attribute.name for attribute in self.attributes]
         if len(names) != len(set(names)):
             raise GraphError(f"entity {self.name!r} has duplicate attribute names")
+
+    def _check_primary_key(self) -> None:
+        """Require primary_key to name distinct attributes of this entity."""
+        self.primary_key = tuple(self.primary_key)
+        names = {attribute.name for attribute in self.attributes}
+        for column in self.primary_key:
+            if column not in names:
+                raise GraphError(
+                    f"primary key column {column!r} is not an attribute of "
+                    f"{self.name!r}"
+                )
+        if len(set(self.primary_key)) != len(self.primary_key):
+            raise GraphError(f"entity {self.name!r} repeats a primary key column")
 
     def _check_mirror_of(self) -> None:
         """Require mirror_of to be None or a MirrorSource matching the attributes."""

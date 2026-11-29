@@ -106,7 +106,10 @@ def build_mirror_node(
         for name in names
     ]
     return EntityNode(
-        mirror_table_name(source.referencing_column), attributes, mirror_of=source
+        mirror_table_name(source.referencing_column),
+        attributes,
+        mirror_of=source,
+        primary_key=tuple(foreign_key.referred_column_names),
     )
 
 

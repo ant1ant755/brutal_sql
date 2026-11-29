@@ -39,7 +39,7 @@ def build_entity_node(table: TableMetadata) -> EntityNode:
         )
         for column in table.columns
     ]
-    return EntityNode(table.name, attributes)
+    return EntityNode(table.name, attributes, primary_key=tuple(table.primary_key))
 
 
 def _skip_reason(

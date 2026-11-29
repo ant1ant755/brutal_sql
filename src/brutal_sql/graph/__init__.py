@@ -16,6 +16,11 @@ from brutal_sql.graph.annotations import (
     annotations_to_json,
     draft_annotations,
 )
+from brutal_sql.graph.count_items import (
+    aggregate_item_sets,
+    count_item_sets,
+    count_items,
+)
 from brutal_sql.graph.entity import (
     ColumnRole,
     Edge,
@@ -77,6 +82,9 @@ from brutal_sql.graph.spanning_trees import (
 )
 
 __all__ = [
+    "aggregate_item_sets",
+    "count_item_sets",
+    "count_items",
     "agg_slot_sets",
     "measure_columns",
     "eligible_group_columns",
