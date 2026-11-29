@@ -105,3 +105,44 @@ def test_fill_rejects_a_missing_slot() -> None:
 def test_fill_rejects_a_slot_the_template_lacks() -> None:
     with pytest.raises(SqlBuildError, match="template has no slot"):
         fill_agg_slots("SELECT {agg1}(x)", {"agg1": "SUM", "agg3": "MAX"})
+
+
+class LookalikeSum(str):
+    """A str subclass that claims to equal SUM, to try to sneak text in."""
+
+    def __eq__(self, other: object) -> bool:
+        return other == "SUM"
+
+    def __hash__(self) -> int:
+        return hash("SUM")
+
+
+@pytest.mark.parametrize(
+    "function", [LookalikeSum("1); DROP TABLE t; --"), ["SUM"], b"SUM"]
+)
+def test_fill_rejects_anything_but_a_plain_string(function: object) -> None:
+    with pytest.raises(SqlBuildError, match="must be one of SUM, AVG, MIN, MAX"):
+        fill_agg_slots("SELECT {agg1}(x)", {"agg1": function})  # type: ignore
+
+
+def test_a_name_that_looks_like_a_slot_is_rejected() -> None:
+    graph = keyed_graph()
+    nodes = [
+        (
+            dataclasses.replace(
+                node,
+                attributes=[
+                    dataclasses.replace(a, name="{agg1}") if a.name == "name" else a
+                    for a in node.attributes
+                ],
+            )
+            if node.name == "customers"
+            else node
+        )
+        for node in graph.nodes
+    ]
+    graph = Graph(graph.schema_name, nodes)
+    tree = orders_customers(graph)
+    shape = AggregationShape(tree, (("customers", "{agg1}"),), (), (), graph=graph)
+    with pytest.raises(SqlBuildError, match="contains slot text"):
+        build_aggregation_sql(graph, shape)

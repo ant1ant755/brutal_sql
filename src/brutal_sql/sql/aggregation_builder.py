@@ -24,14 +24,16 @@ from brutal_sql.sql.join_builder import (
 )
 
 AGG_FUNCTIONS = frozenset({"SUM", "AVG", "MIN", "MAX"})
+_CANONICAL_FUNCTIONS = {name: name for name in AGG_FUNCTIONS}
 SLOT_PATTERN = re.compile(r"\{(agg[1-9][0-9]*)\}")
 
 
 def build_aggregation_sql(graph: Graph, shape: AggregationShape) -> str:
     """Return the SQL template for an aggregation shape of graph.
 
-    Raises SqlBuildError if shape is not an AggregationShape, and what the
-    join builder raises for its tree.
+    Raises SqlBuildError if shape is not an AggregationShape or if a table or
+    column name itself looks like a slot ({aggN}), and what the join builder
+    raises for its tree.
     """
     if not isinstance(shape, AggregationShape):
         raise SqlBuildError(f"not an AggregationShape: {shape!r}")
@@ -44,7 +46,15 @@ def build_aggregation_sql(graph: Graph, shape: AggregationShape) -> str:
     lines = ["SELECT " + ", ".join(selected), *build_from_lines(graph, shape.tree)]
     if groups:
         lines.append("GROUP BY " + ", ".join(groups))
-    return "\n".join(lines)
+    template = "\n".join(lines)
+    _require_only_slot_markers(template, shape.agg_slots)
+    return template
+
+
+def _require_only_slot_markers(template: str, slots: tuple[AggSlot, ...]) -> None:
+    """Raise SqlBuildError if a name in the SQL contains {aggN} text."""
+    if SLOT_PATTERN.findall(template) != [slot.slot_id for slot in slots]:
+        raise SqlBuildError("a table or column name contains slot text like {agg1}")
 
 
 def fill_agg_slots(template: str, functions: Mapping[str, str]) -> str:
@@ -61,12 +71,14 @@ def fill_agg_slots(template: str, functions: Mapping[str, str]) -> str:
     if unknown:
         raise SqlBuildError(f"template has no slot(s) {', '.join(unknown)}")
     for slot, function in functions.items():
-        if function not in AGG_FUNCTIONS:
+        if type(function) is not str or function not in AGG_FUNCTIONS:
             raise SqlBuildError(
                 f"slot {slot} function must be one of SUM, AVG, MIN, MAX, "
                 f"got {function!r}"
             )
-    return SLOT_PATTERN.sub(lambda match: functions[match.group(1)], template)
+    return SLOT_PATTERN.sub(
+        lambda match: _CANONICAL_FUNCTIONS[functions[match.group(1)]], template
+    )
 
 
 def _column(column: TableColumn) -> str:
