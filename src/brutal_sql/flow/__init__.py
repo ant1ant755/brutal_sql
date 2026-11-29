@@ -13,6 +13,10 @@ from brutal_sql.flow.join_report import (
     format_join_counts,
 )
 from brutal_sql.flow.join_trees import find_all_join_trees, find_all_join_variants
+from brutal_sql.flow.schema_aggregation_shapes import (
+    CandidateLimitError,
+    generate_schema_aggregation_shapes,
+)
 from brutal_sql.flow.schema_to_graph import (
     BACKWARD_VERB,
     FORWARD_VERB,
@@ -21,8 +25,20 @@ from brutal_sql.flow.schema_to_graph import (
     convert_tables_to_graph,
     readable_name_for,
 )
+from brutal_sql.flow.size_estimate import (
+    MAX_CANDIDATES,
+    SizeEstimateRow,
+    estimate_candidates,
+    shape_bound,
+)
 
 __all__ = [
+    "CandidateLimitError",
+    "MAX_CANDIDATES",
+    "SizeEstimateRow",
+    "estimate_candidates",
+    "generate_schema_aggregation_shapes",
+    "shape_bound",
     "BACKWARD_VERB",
     "FORWARD_VERB",
     "JoinCountRow",
