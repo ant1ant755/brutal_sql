@@ -4,7 +4,13 @@ from typing import Any
 
 import pytest
 
-from brutal_sql.graph import ColumnRole, EntityAttribute, EntityNode, Graph
+from brutal_sql.graph import (
+    ColumnRole,
+    EntityAttribute,
+    EntityNode,
+    Graph,
+    GraphError,
+)
 from brutal_sql.graph.annotation_apply import apply_annotations
 from brutal_sql.graph.annotation_roles import with_roles
 from brutal_sql.graph.annotations import AnnotationError
@@ -76,3 +82,9 @@ def test_roles_must_be_a_dict() -> None:
 def test_with_no_roles_returns_the_same_node() -> None:
     node = make_orders_graph().get_node("orders")
     assert with_roles(node, {}) is node
+
+
+def test_with_roles_rejects_a_value_that_is_not_a_role() -> None:
+    node = make_orders_graph().get_node("orders")
+    with pytest.raises(GraphError, match="role must be a ColumnRole"):
+        with_roles(node, {"note": "text"})  # type: ignore[dict-item]

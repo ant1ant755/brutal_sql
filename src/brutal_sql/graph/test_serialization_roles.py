@@ -29,5 +29,5 @@ def test_json_without_roles_loads_with_none() -> None:
 def test_an_invalid_role_in_json_names_the_column() -> None:
     data = json.loads(graph_to_json(make_orders_graph()))
     data["nodes"][0]["attributes"][1]["role"] = "blob"
-    with pytest.raises(GraphError, match="'status' has invalid role 'blob'"):
+    with pytest.raises(GraphError, match="'orders.status' has invalid role 'blob'"):
         graph_from_json(json.dumps(data))

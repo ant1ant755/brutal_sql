@@ -19,9 +19,15 @@ from brutal_sql.graph.column_roles import default_column_role, parse_column_role
         ("VARCHAR(50)", ColumnRole.CATEGORY),
         ("BOOLEAN", ColumnRole.CATEGORY),
         ("order_status", ColumnRole.CATEGORY),
-        ("JSONB", ColumnRole.TEXT),
-        ("BYTEA", ColumnRole.TEXT),
-        ("INTEGER[]", ColumnRole.TEXT),
+        ("TIMESTAMP(3) WITH TIME ZONE", ColumnRole.DATE),
+        ("JSONB", ColumnRole.CATEGORY),
+        ("BYTEA", ColumnRole.CATEGORY),
+        ("INTEGER[]", ColumnRole.CATEGORY),
+        ("NUMERIC(10, 2)[]", ColumnRole.CATEGORY),
+        ("VARCHAR(20)[]", ColumnRole.CATEGORY),
+        ("date_kind", ColumnRole.CATEGORY),
+        ("DATERANGE", ColumnRole.CATEGORY),
+        ("TIMESTAMP[]", ColumnRole.CATEGORY),
     ],
 )
 def test_default_role_from_the_sql_type(data_type: str, role: ColumnRole) -> None:
@@ -33,8 +39,11 @@ def test_key_columns_are_keys_whatever_their_type(data_type: str) -> None:
     assert default_column_role(data_type, is_key=True) is ColumnRole.KEY
 
 
-def test_text_is_never_a_default() -> None:
-    assert default_column_role("TEXT", is_key=False) is not ColumnRole.TEXT
+@pytest.mark.parametrize(
+    "data_type", ["TEXT", "VARCHAR(200)", "JSON", "JSONB", "BYTEA", "XML", "TEXT[]"]
+)
+def test_text_is_never_a_default(data_type: str) -> None:
+    assert default_column_role(data_type, is_key=False) is not ColumnRole.TEXT
 
 
 @pytest.mark.parametrize("data_type", ["", "  ", None])

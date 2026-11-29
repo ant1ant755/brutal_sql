@@ -96,7 +96,9 @@ def _node_from_dict(data: dict[str, Any]) -> EntityNode:
         EntityAttribute(
             attribute["name"],
             attribute["readable_name"],
-            _role_from_value(attribute.get("role"), attribute["name"]),
+            _role_from_value(
+                attribute.get("role"), f"{data['name']}.{attribute['name']}"
+            ),
         )
         for attribute in data["attributes"]
     ]

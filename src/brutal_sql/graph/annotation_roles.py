@@ -2,7 +2,9 @@
 
 A table entry may hold a "roles" dict of column name -> role, e.g.
 "orders": {"type": "entity", "roles": {"status": "category"}}. The roles
-override the defaults set when the graph was built (see column_roles).
+override the defaults set when the graph was built (see column_roles). A
+mirror node (e.g. managers) is its own table here: an override on employee
+does not change managers, so give it its own entry if needed.
 """
 
 import dataclasses
