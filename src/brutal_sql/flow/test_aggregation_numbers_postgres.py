@@ -61,6 +61,7 @@ def generated(
 
 
 def rows_of(connection: Connection, sql: str) -> list[tuple[Any, ...]]:
+    """The rows of sql, sorted so order does not matter."""
     return sorted(tuple(row) for row in connection.execute(text(sql)))
 
 

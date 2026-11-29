@@ -8,6 +8,7 @@ the Docker Postgres is not running the fixture fails (start it with
 `docker compose up -d`).
 """
 
+import dataclasses
 from collections.abc import Iterator
 
 import pytest
@@ -22,8 +23,13 @@ from brutal_sql.flow import (
     find_all_join_variants,
     generate_aggregation_shapes,
 )
-from brutal_sql.graph import Graph
-from brutal_sql.sql import AGG_FUNCTIONS, build_aggregation_sql, fill_agg_slots
+from brutal_sql.graph import Graph, GraphError
+from brutal_sql.sql import (
+    AGG_FUNCTIONS,
+    SqlBuildError,
+    build_aggregation_sql,
+    fill_agg_slots,
+)
 
 pytestmark = pytest.mark.postgres
 
@@ -69,23 +75,39 @@ def failure(
     return f"shape {named.shape_id} failed:\n{sql}\n{detail}"
 
 
+def run_shape(
+    connection: Connection,
+    graph: Graph,
+    named: NamedShape,
+    settings: ConnectionSettings,
+) -> tuple[int, list[str]]:
+    """Run one shape with every function; return (queries run, failures)."""
+    try:
+        queries = filled_queries(graph, named)
+    except (GraphError, SqlBuildError) as error:
+        return 0, [failure(named, "(SQL could not be built)", error, settings)]
+    failures = []
+    for sql in queries:
+        try:
+            connection.execute(text(f"SELECT * FROM ({sql}) AS q LIMIT 1")).all()
+        except SQLAlchemyError as error:
+            connection.rollback()
+            failures.append(failure(named, sql, error, settings))
+    return len(queries), failures
+
+
 def test_every_shape_runs_with_every_function(
     joins_shop_schema: ConnectionSettings, connection: Connection
 ) -> None:
     graph = fetch_schema_graph(joins_shop_schema)
     shapes = every_shape(graph)
-    failures, ran = [], 0
+    failures: list[str] = []
+    ran = 0
     for named in shapes:
-        for sql in filled_queries(graph, named):
-            try:
-                connection.execute(text(f"SELECT * FROM ({sql}) AS q LIMIT 1")).all()
-            except SQLAlchemyError as error:
-                connection.rollback()
-                failures.append(failure(named, sql, error, joins_shop_schema))
-            ran += 1
-    assert not failures, f"{len(failures)} of {ran} queries failed:\n" + "\n\n".join(
-        failures[:5]
-    )
+        count, failed = run_shape(connection, graph, named, joins_shop_schema)
+        ran, failures = ran + count, failures + failed
+    summary = f"{len(failures)} of {ran} queries failed:\n" + "\n\n".join(failures[:5])
+    assert len(failures) == 0, summary
     assert {"managers", "employee"} <= {t for n in shapes for t in n.shape.tree.tables}
     assert ran > 100_000
 
@@ -93,11 +115,13 @@ def test_every_shape_runs_with_every_function(
 def test_a_failure_names_the_shape_and_sql_but_no_credentials(
     joins_shop_schema: ConnectionSettings,
 ) -> None:
-    graph = fetch_schema_graph(joins_shop_schema)
-    named = every_shape(graph)[0]
-    secrets = [joins_shop_schema.username, joins_shop_schema.password]
-    error = SQLAlchemyError(f"login failed for {secrets[0]} with {secrets[1]}")
-    message = failure(named, "SELECT 1", error, joins_shop_schema)
-    assert named.shape_id in message and "SELECT 1" in message
-    leaked = [secret for secret in secrets if secret and secret in message]
+    settings = dataclasses.replace(
+        joins_shop_schema, username="FAKE_USER_8Q2", password="FAKE_PASS_4Z7"
+    )
+    named = every_shape(fetch_schema_graph(joins_shop_schema))[0]
+    error = SQLAlchemyError("login failed for FAKE_USER_8Q2 with FAKE_PASS_4Z7")
+    message = failure(named, "SELECT 1", error, settings)
+    leaked = "FAKE_USER_8Q2" in message or "FAKE_PASS_4Z7" in message
     assert not leaked, "the failure message shows a database credential"
+    names_both = named.shape_id in message and "SELECT 1" in message
+    assert names_both, "the failure message must name the shape id and the SQL"
