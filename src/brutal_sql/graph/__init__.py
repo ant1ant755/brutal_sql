@@ -37,6 +37,11 @@ from brutal_sql.graph.errors import (
     GraphError,
     NodeNotFoundError,
 )
+from brutal_sql.graph.fan_out import (
+    fan_out_safe_item_sets,
+    referenced_table,
+    repeated_tables,
+)
 from brutal_sql.graph.group_by_sets import eligible_group_columns, group_by_sets
 from brutal_sql.graph.join_combinations import generate_join_variants
 from brutal_sql.graph.join_key import CanonicalKey, canonical_key, unique_join_trees
@@ -85,6 +90,9 @@ __all__ = [
     "aggregate_item_sets",
     "count_item_sets",
     "count_items",
+    "fan_out_safe_item_sets",
+    "referenced_table",
+    "repeated_tables",
     "agg_slot_sets",
     "measure_columns",
     "eligible_group_columns",
