@@ -1,4 +1,4 @@
-"""Turn a JoinTree with INNER and LEFT edges into a SELECT that runs on Postgres.
+"""Turn a JoinTree into a SELECT that runs on Postgres.
 
 The SQL selects every column of every table as alias.column, starts FROM the
 root and adds one JOIN ... ON ... (or LEFT JOIN for a LEFT edge) per edge,
@@ -6,8 +6,9 @@ walking outward from the root, so the kept side of a LEFT join is always
 written first. A wrapped edge writes its child's whole branch in brackets:
 LEFT JOIN (orders JOIN order_items ON ...) ON ... An ANTI edge keeps the
 parent rows with no match: WHERE NOT EXISTS (SELECT 1 FROM child JOIN its
-branch ... WHERE ...); the child's whole branch lives in the subquery and its
-columns are left out of the SELECT.
+branch ... WHERE ...); a SEMI edge keeps the parent rows with at least one
+match, each once: WHERE EXISTS (...). The child's whole branch lives in the
+subquery and its columns are left out of the SELECT.
 Every table is schema-qualified and aliased by its graph name; a mirror table
 becomes a derived table holding only the referenced rows of its physical
 table. Identifiers are always double-quoted. The same tree always gives the
@@ -30,7 +31,7 @@ from brutal_sql.graph import (
 )
 
 JOIN_KEYWORDS = {JoinType.INNER: "JOIN", JoinType.LEFT: "LEFT JOIN"}
-SUPPORTED_JOIN_TYPES = {*JOIN_KEYWORDS, JoinType.ANTI}
+FILTER_KEYWORDS = {JoinType.ANTI: "NOT EXISTS", JoinType.SEMI: "EXISTS"}
 
 
 class SqlBuildError(ValueError):
@@ -45,62 +46,64 @@ def quote_identifier(name: str) -> str:
 
 
 def build_join_sql(graph: Graph, tree: JoinTree) -> str:
-    """Return the SELECT for a join tree of graph with INNER, LEFT and ANTI edges.
+    """Return the SELECT for a join tree of graph (INNER, LEFT, ANTI, SEMI edges).
 
     The tree is checked against the graph first, so an edge that is not in the
     graph raises JoinTreeError before any SQL is built. Raises SqlBuildError
-    for another join type, a mirror with an unsupported row filter, a wrapped
-    edge to a leaf, an ANTI edge inside a bracketed branch, or an ANTI edge
-    with another ANTI edge below it.
+    for a mirror with an unsupported row filter, a wrapped edge to a leaf, an
+    ANTI or SEMI edge inside a bracketed branch, or an ANTI or SEMI edge with
+    another ANTI or SEMI edge below it.
     """
     if not isinstance(tree, JoinTree):
         raise SqlBuildError(f"not a JoinTree: {tree!r}")
     JoinTree(tree.root, tree.tables, tree.edges, graph=graph)
-    for edge in edges_outward(tree):
-        if edge.join_type not in SUPPORTED_JOIN_TYPES:
-            raise SqlBuildError(
-                f"edge {edge.edge_id!r} is {edge.join_type}, which is not supported "
-                "yet; only INNER, LEFT and ANTI are"
-            )
     lines = [
         _select_list(graph, output_tables(tree)),
         f"FROM {_source(graph, tree.root)}",
         *_join_clauses(graph, tree, tree.root),
     ]
-    conditions = [_not_exists(graph, tree, edge) for edge in _anti_edges(tree)]
+    conditions = [_subquery(graph, tree, edge) for edge in _filter_edges(tree)]
     if conditions:
         lines.append("WHERE " + " AND ".join(conditions))
     return "\n".join(lines)
 
 
-def _anti_edges(tree: JoinTree) -> list[TreeEdge]:
-    """Return the ANTI edges whose parent is in the outer query."""
+def _filter_edges(tree: JoinTree) -> list[TreeEdge]:
+    """Return the ANTI and SEMI edges whose parent is in the outer query."""
     outer = set(output_tables(tree))
     return [
         edge
         for edge in edges_outward(tree)
-        if edge.join_type is JoinType.ANTI and edge.parent_table in outer
+        if edge.join_type in FILTER_KEYWORDS and edge.parent_table in outer
     ]
 
 
-def _not_exists(graph: Graph, tree: JoinTree, edge: TreeEdge) -> str:
-    """Return NOT EXISTS (SELECT 1 FROM child [JOIN branch...] WHERE condition).
+def _subquery(graph: Graph, tree: JoinTree, edge: TreeEdge) -> str:
+    """Return [NOT] EXISTS (SELECT 1 FROM child [JOIN branch...] WHERE condition).
 
-    The ANTI child's whole branch is joined inside the subquery, so nothing
-    below it is joined in the outer query. NOT EXISTS, never NOT IN: one NULL
-    in a NOT IN list makes it match nothing. Raises SqlBuildError for an ANTI
-    edge inside a bracketed LEFT branch or an ANTI edge inside the branch.
+    ANTI gives NOT EXISTS, SEMI gives EXISTS. The child's whole branch is
+    joined inside the subquery, so nothing below it is joined in the outer
+    query; EXISTS also keeps each parent row once. NOT EXISTS, never NOT IN:
+    one NULL in a NOT IN list makes it match nothing. Raises SqlBuildError for
+    an edge inside a bracketed LEFT branch or a filter edge inside the branch.
     """
+    kind = edge.join_type.name
     if _inside_wrapped_branch(tree, edge):
         raise SqlBuildError(
-            f"ANTI edge {edge.edge_id!r} sits inside a bracketed branch, which is "
-            "not supported"
+            f"{kind} edge {edge.edge_id!r} sits inside a bracketed branch, which "
+            "is not supported"
         )
+    for below in edges_below(tree, edge):
+        if below.join_type in FILTER_KEYWORDS:
+            article = "an" if below.join_type is JoinType.ANTI else "a"
+            raise SqlBuildError(
+                f"{kind} edge {edge.edge_id!r} has {article} "
+                f"{below.join_type.name} edge below it"
+            )
     branch = _join_clauses(graph, tree, edge.child_table)
-    if any(e.join_type is JoinType.ANTI for e in edges_below(tree, edge)):
-        raise SqlBuildError(f"ANTI edge {edge.edge_id!r} has an ANTI edge below it")
     source = " ".join([_source(graph, edge.child_table), *branch])
-    return f"NOT EXISTS (SELECT 1 FROM {source} WHERE {_join_condition(graph, edge)})"
+    keyword = FILTER_KEYWORDS[edge.join_type]
+    return f"{keyword} (SELECT 1 FROM {source} WHERE {_join_condition(graph, edge)})"
 
 
 def _inside_wrapped_branch(tree: JoinTree, edge: TreeEdge) -> bool:
@@ -126,7 +129,7 @@ def _join_clauses(graph: Graph, tree: JoinTree, start: str) -> list[str]:
     while queue:
         parent = queue.popleft()
         for edge in tree.edges:
-            if edge.parent_table != parent or edge.join_type is JoinType.ANTI:
+            if edge.parent_table != parent or edge.join_type in FILTER_KEYWORDS:
                 continue
             clauses.append(_join_clause(graph, tree, edge))
             if not edge.wrapped:

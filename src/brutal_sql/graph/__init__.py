@@ -40,6 +40,7 @@ from brutal_sql.graph.join_variants import (
     edges_below,
     generate_anti_variants,
     generate_left_variants,
+    generate_semi_variants,
     reroot_tree,
 )
 from brutal_sql.graph.mirror import MirrorSource, RowFilter
@@ -103,6 +104,7 @@ __all__ = [
     "graph_from_json",
     "graph_to_dict",
     "generate_anti_variants",
+    "generate_semi_variants",
     "generate_left_variants",
     "graph_to_json",
     "is_outer_eligible",
