@@ -33,16 +33,34 @@ class TableType(StrEnum):
     DIMENSION = "dimension"
 
 
+class ColumnRole(StrEnum):
+    """What a column means for grouping and aggregation."""
+
+    KEY = "key"
+    MEASURE = "measure"
+    CATEGORY = "category"
+    DATE = "date"
+    TEXT = "text"
+
+
 @dataclass(frozen=True)
 class EntityAttribute:
-    """A column of a table, with a human readable name (e.g. cid -> cookie id)."""
+    """A column of a table, with a human readable name (e.g. cid -> cookie id).
+
+    role says how the column may be used (see ColumnRole); None means not set.
+    """
 
     name: str
     readable_name: str
+    role: ColumnRole | None = None
 
     def __post_init__(self) -> None:
         require_text(self.name, "name")
         require_text(self.readable_name, "readable_name")
+        if self.role is not None and not isinstance(self.role, ColumnRole):
+            raise GraphError(
+                f"attribute {self.name!r} role must be a ColumnRole, got {self.role!r}"
+            )
 
 
 @dataclass(frozen=True)

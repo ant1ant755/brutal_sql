@@ -12,6 +12,7 @@ from brutal_sql.db.table_metadata import (
     TableMetadata,
 )
 from brutal_sql.errors import ProcessingError
+from brutal_sql.flow.column_role_defaults import column_role
 from brutal_sql.flow.foreign_key_identity import edge_id_for, is_foreign_key_nullable
 from brutal_sql.graph import (
     EntityAttribute,
@@ -99,7 +100,10 @@ def build_mirror_node(
         RowFilter.ONLY_REFERENCED_ROWS,
     )
     attributes = [
-        EntityAttribute(name, _readable_name(columns[name])) for name in names
+        EntityAttribute(
+            name, _readable_name(columns[name]), column_role(table, columns[name])
+        )
+        for name in names
     ]
     return EntityNode(
         mirror_table_name(source.referencing_column), attributes, mirror_of=source
