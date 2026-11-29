@@ -25,6 +25,8 @@ from brutal_sql.graph import (
     RowFilter,
     TreeEdge,
     edges_below,
+    edges_outward,
+    output_tables,
 )
 
 JOIN_KEYWORDS = {JoinType.INNER: "JOIN", JoinType.LEFT: "LEFT JOIN"}
@@ -54,14 +56,14 @@ def build_join_sql(graph: Graph, tree: JoinTree) -> str:
     if not isinstance(tree, JoinTree):
         raise SqlBuildError(f"not a JoinTree: {tree!r}")
     JoinTree(tree.root, tree.tables, tree.edges, graph=graph)
-    for edge in _edges_outward(tree):
+    for edge in edges_outward(tree):
         if edge.join_type not in SUPPORTED_JOIN_TYPES:
             raise SqlBuildError(
                 f"edge {edge.edge_id!r} is {edge.join_type}, which is not supported "
                 "yet; only INNER, LEFT and ANTI are"
             )
     lines = [
-        _select_list(graph, _outer_tables(tree)),
+        _select_list(graph, output_tables(tree)),
         f"FROM {_source(graph, tree.root)}",
         *_join_clauses(graph, tree, tree.root),
     ]
@@ -71,25 +73,12 @@ def build_join_sql(graph: Graph, tree: JoinTree) -> str:
     return "\n".join(lines)
 
 
-def _outer_tables(tree: JoinTree) -> list[str]:
-    """Return the root, then every table reached without crossing an ANTI edge.
-
-    Tables under an ANTI edge live only inside its NOT EXISTS subquery, so
-    their columns cannot be selected.
-    """
-    tables = [tree.root]
-    for edge in _edges_outward(tree):
-        if edge.join_type is not JoinType.ANTI and edge.parent_table in tables:
-            tables.append(edge.child_table)
-    return tables
-
-
 def _anti_edges(tree: JoinTree) -> list[TreeEdge]:
     """Return the ANTI edges whose parent is in the outer query."""
-    outer = set(_outer_tables(tree))
+    outer = set(output_tables(tree))
     return [
         edge
-        for edge in _edges_outward(tree)
+        for edge in edges_outward(tree)
         if edge.join_type is JoinType.ANTI and edge.parent_table in outer
     ]
 
@@ -162,19 +151,6 @@ def _join_clause(graph: Graph, tree: JoinTree, edge: TreeEdge) -> str:
         source = "(" + " ".join([source, *inner]) + ")"
     keyword = JOIN_KEYWORDS[edge.join_type]
     return f"{keyword} {source} ON {_join_condition(graph, edge)}"
-
-
-def _edges_outward(tree: JoinTree) -> list[TreeEdge]:
-    """Return the tree's edges breadth-first from the root, in tree order."""
-    ordered: list[TreeEdge] = []
-    queue = deque([tree.root])
-    while queue:
-        parent = queue.popleft()
-        for edge in tree.edges:
-            if edge.parent_table == parent:
-                ordered.append(edge)
-                queue.append(edge.child_table)
-    return ordered
 
 
 def _select_list(graph: Graph, tables: list[str]) -> str:
