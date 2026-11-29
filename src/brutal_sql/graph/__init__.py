@@ -1,5 +1,6 @@
 """Graph ontology of a database schema: entities, attributes and join edges."""
 
+from brutal_sql.graph.agg_slots import agg_slot_sets, measure_columns
 from brutal_sql.graph.aggregation_shape import (
     AggregationShape,
     AggregationShapeError,
@@ -76,6 +77,8 @@ from brutal_sql.graph.spanning_trees import (
 )
 
 __all__ = [
+    "agg_slot_sets",
+    "measure_columns",
     "eligible_group_columns",
     "group_by_sets",
     "AggSlot",
