@@ -2,7 +2,7 @@
 
 from brutal_sql.flow.annotated_graph import build_annotated_graph
 from brutal_sql.flow.fetch_schema_graph import count_edges, fetch_schema_graph
-from brutal_sql.flow.join_trees import find_all_join_trees
+from brutal_sql.flow.join_trees import find_all_join_trees, find_all_join_variants
 from brutal_sql.flow.schema_to_graph import (
     BACKWARD_VERB,
     FORWARD_VERB,
@@ -22,5 +22,6 @@ __all__ = [
     "count_edges",
     "fetch_schema_graph",
     "find_all_join_trees",
+    "find_all_join_variants",
     "readable_name_for",
 ]

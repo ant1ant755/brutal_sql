@@ -24,6 +24,7 @@ from brutal_sql.graph.errors import (
     NodeNotFoundError,
 )
 from brutal_sql.graph.join_combinations import generate_join_variants
+from brutal_sql.graph.join_key import CanonicalKey, canonical_key, unique_join_trees
 from brutal_sql.graph.join_rules import is_outer_eligible, is_tree_edge_outer_eligible
 from brutal_sql.graph.join_subsets import find_connected_table_sets
 from brutal_sql.graph.join_tree import (
@@ -66,6 +67,9 @@ from brutal_sql.graph.spanning_trees import (
 )
 
 __all__ = [
+    "CanonicalKey",
+    "canonical_key",
+    "unique_join_trees",
     "edges_outward",
     "output_tables",
     "AnnotationError",
