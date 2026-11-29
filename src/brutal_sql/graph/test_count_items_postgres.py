@@ -9,7 +9,6 @@ from brutal_sql.db.connection_settings import ConnectionSettings
 from brutal_sql.flow import fetch_schema_graph, find_all_join_variants
 from brutal_sql.graph import (
     CountItem,
-    JoinType,
     aggregate_item_sets,
     count_items,
     find_spanning_trees,
@@ -59,11 +58,7 @@ def test_no_count_on_a_table_inside_an_anti_or_semi_branch(
     graph = fetch_schema_graph(joins_shop_schema)
     checked = 0
     for tree in find_all_join_variants(graph, 3):
-        filtered = {
-            edge.child_table
-            for edge in tree.edges
-            if edge.join_type in (JoinType.ANTI, JoinType.SEMI)
-        }
+        filtered = set(tree.tables) - set(output_tables(tree))
         if filtered:
             assert not filtered & {item.table for item in count_items(graph, tree)}
             checked += 1
