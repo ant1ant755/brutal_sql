@@ -49,6 +49,7 @@ from brutal_sql.graph.ontology_validator import (
     find_ontology_problems,
     validate_ontology,
 )
+from brutal_sql.graph.output_tables import edges_outward, output_tables
 from brutal_sql.graph.schema_graph import Graph, JoinStep
 from brutal_sql.graph.serialization import (
     graph_from_dict,
@@ -63,6 +64,8 @@ from brutal_sql.graph.spanning_trees import (
 )
 
 __all__ = [
+    "edges_outward",
+    "output_tables",
     "AnnotationError",
     "AttributeNotFoundError",
     "DuplicateEdgeError",
