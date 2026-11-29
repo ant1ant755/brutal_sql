@@ -3,7 +3,8 @@
 COUNT applies to rows, not to measures, so it gets its own items rather than
 an AGG slot: COUNT(DISTINCT orders.id) counts orders correctly even when a
 join repeats order rows (see the fan-out check). Only tables with a one-column
-primary key get a count item. Agg slots and count items together are capped
+primary key whose role is key get a count item (an annotation can give the
+key another role). Agg slots and count items together are capped
 at max_aggs per shape.
 """
 
@@ -11,6 +12,7 @@ from itertools import combinations
 
 from brutal_sql.graph.agg_slots import agg_slot_sets
 from brutal_sql.graph.aggregation_shape import AggSlot, CountItem
+from brutal_sql.graph.entity import ColumnRole
 from brutal_sql.graph.group_by_sets import require_cap
 from brutal_sql.graph.join_tree import JoinTree
 from brutal_sql.graph.output_tables import output_tables
@@ -22,13 +24,16 @@ AggregateItems = tuple[tuple[AggSlot, ...], tuple[CountItem, ...]]
 def count_items(graph: Graph, tree: JoinTree) -> list[CountItem]:
     """Return COUNT(DISTINCT t.pk) for each output table with a one-column key.
 
+    The key column must have role key, as AggregationShape requires.
+
     Tables come in name order. Raises JoinTreeError if tree is not a JoinTree.
     """
     items = []
     for table in sorted(output_tables(tree)):
-        primary_key = graph.get_node(table).primary_key
-        if len(primary_key) == 1:
-            items.append(CountItem(table, primary_key[0]))
+        node = graph.get_node(table)
+        roles = {attribute.name: attribute.role for attribute in node.attributes}
+        if len(node.primary_key) == 1 and roles[node.primary_key[0]] is ColumnRole.KEY:
+            items.append(CountItem(table, node.primary_key[0]))
     return items
 
 
