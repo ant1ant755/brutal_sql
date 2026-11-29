@@ -23,6 +23,7 @@ from brutal_sql.graph.errors import (
     GraphError,
     NodeNotFoundError,
 )
+from brutal_sql.graph.join_combinations import generate_join_variants
 from brutal_sql.graph.join_rules import is_outer_eligible, is_tree_edge_outer_eligible
 from brutal_sql.graph.join_subsets import find_connected_table_sets
 from brutal_sql.graph.join_tree import (
@@ -104,6 +105,7 @@ __all__ = [
     "graph_from_json",
     "graph_to_dict",
     "generate_anti_variants",
+    "generate_join_variants",
     "generate_semi_variants",
     "generate_left_variants",
     "graph_to_json",
