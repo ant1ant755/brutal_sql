@@ -9,6 +9,7 @@ from brutal_sql.db.table_metadata import (
     TableMetadata,
 )
 from brutal_sql.errors import ProcessingError
+from brutal_sql.flow.column_role_defaults import column_role
 from brutal_sql.flow.foreign_key_identity import edge_id_for, is_foreign_key_nullable
 from brutal_sql.flow.self_reference import add_mirror_tables, is_self_referencing
 from brutal_sql.graph import EntityAttribute, EntityNode, Graph, GraphError
@@ -28,9 +29,14 @@ def readable_name_for(column: ColumnMetadata) -> str:
 
 
 def build_entity_node(table: TableMetadata) -> EntityNode:
-    """Return a node for the table, one attribute per column, with no edges yet."""
+    """Return a node for the table, one attribute per column, with no edges yet.
+
+    Each attribute gets its default role (see graph.column_roles).
+    """
     attributes = [
-        EntityAttribute(column.name, readable_name_for(column))
+        EntityAttribute(
+            column.name, readable_name_for(column), column_role(table, column)
+        )
         for column in table.columns
     ]
     return EntityNode(table.name, attributes)

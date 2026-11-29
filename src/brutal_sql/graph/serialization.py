@@ -3,7 +3,9 @@
 import json
 from typing import Any
 
+from brutal_sql.graph.column_roles import parse_column_role
 from brutal_sql.graph.entity import (
+    ColumnRole,
     Edge,
     EdgeType,
     EntityAttribute,
@@ -34,7 +36,11 @@ def _node_to_dict(node: EntityNode) -> dict[str, Any]:
     return {
         "name": node.name,
         "attributes": [
-            {"name": attribute.name, "readable_name": attribute.readable_name}
+            {
+                "name": attribute.name,
+                "readable_name": attribute.readable_name,
+                "role": None if attribute.role is None else attribute.role.value,
+            }
             for attribute in node.attributes
         ],
         "edges": [_edge_to_dict(edge) for edge in node.edges],
@@ -87,7 +93,13 @@ def graph_from_dict(data: dict[str, Any]) -> Graph:
 def _node_from_dict(data: dict[str, Any]) -> EntityNode:
     """Rebuild one node, its attributes and its edges."""
     attributes = [
-        EntityAttribute(attribute["name"], attribute["readable_name"])
+        EntityAttribute(
+            attribute["name"],
+            attribute["readable_name"],
+            _role_from_value(
+                attribute.get("role"), f"{data['name']}.{attribute['name']}"
+            ),
+        )
         for attribute in data["attributes"]
     ]
     edges = [_edge_from_dict(edge) for edge in data["edges"]]
@@ -183,3 +195,8 @@ def graph_from_json(text: str) -> Graph:
     except json.JSONDecodeError as error:
         raise GraphError(f"invalid graph JSON: {error}") from error
     return graph_from_dict(data)
+
+
+def _role_from_value(value: object, column: str) -> ColumnRole | None:
+    """Return the role stored for a column; None (or missing) means not set."""
+    return None if value is None else parse_column_role(value, column)

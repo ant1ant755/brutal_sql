@@ -9,6 +9,7 @@ from brutal_sql.graph.annotations import (
     draft_annotations,
 )
 from brutal_sql.graph.entity import (
+    ColumnRole,
     Edge,
     EdgeType,
     EntityAttribute,
@@ -95,6 +96,7 @@ __all__ = [
     "RowFilter",
     "TODO_MARKER",
     "TableType",
+    "ColumnRole",
     "TreeEdge",
     "annotations_from_json",
     "annotations_to_json",

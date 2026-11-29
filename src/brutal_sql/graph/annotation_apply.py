@@ -3,6 +3,7 @@
 import dataclasses
 from typing import Any
 
+from brutal_sql.graph.annotation_roles import parse_role_overrides, with_roles
 from brutal_sql.graph.annotations import (
     EDGE_KEYS,
     TODO_MARKER,
@@ -20,8 +21,10 @@ def apply_annotations(graph: Graph, annotations: dict[str, Any]) -> Graph:
 
     The whole file is checked before anything is applied, and the input graph is
     left unchanged. A TODO value, or a table or edge missing from the file, keeps
-    what the graph has. Raises AnnotationError for an unknown table or edge_id, an
-    invalid type, a malformed entry, or a file for another schema.
+    what the graph has. A table entry may also hold "roles", e.g.
+    {"status": "category"}, overriding the default column roles. Raises
+    AnnotationError for an unknown table, column or edge_id, an invalid type or
+    role, a malformed entry, or a file for another schema.
     """
     require_annotations_shape(annotations)
     if annotations["schema_name"] != graph.schema_name:
@@ -30,9 +33,13 @@ def apply_annotations(graph: Graph, annotations: dict[str, Any]) -> Graph:
             f"not {graph.schema_name!r}"
         )
     table_types = _parse_tables(graph, annotations["tables"])
+    roles = parse_role_overrides(graph, annotations["tables"])
     edges = annotations["edges"]
     _check_edges(forward_edges_by_id(graph), edges)
-    nodes = [_annotate_node(node, table_types, edges) for node in graph.nodes]
+    nodes = [
+        with_roles(_annotate_node(node, table_types, edges), roles.get(node.name, {}))
+        for node in graph.nodes
+    ]
     return Graph(graph.schema_name, nodes)
 
 
