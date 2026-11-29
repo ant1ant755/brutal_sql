@@ -172,16 +172,20 @@ def generate_anti_variants(
     return _single_filter_variants(graph, tree, JoinType.ANTI, anti_branches)
 
 
-def generate_semi_variants(graph: Graph, tree: JoinTree) -> list[JoinTree]:
+def generate_semi_variants(
+    graph: Graph, tree: JoinTree, *, semi_branches: bool = False
+) -> list[JoinTree]:
     """Return every single-edge SEMI variant of an all-INNER tree.
 
-    Like generate_anti_variants, but the eligible leaf edge becomes SEMI with
+    Like generate_anti_variants, but the eligible edge becomes SEMI with
     wrapped=True: keep the parent rows that have at least one matching child,
     each once (EXISTS). Customers who placed an order. One SEMI edge per
-    variant, leaf edges only. Raises JoinTreeError if the tree has a
-    non-INNER edge.
+    variant. By default only edges whose child is a leaf are used; with
+    semi_branches=True an edge with a branch below it is used too, and the
+    whole branch stays INNER inside the EXISTS (customers who ordered at least
+    one product). Raises JoinTreeError if the tree has a non-INNER edge.
     """
-    return _single_filter_variants(graph, tree, JoinType.SEMI, False)
+    return _single_filter_variants(graph, tree, JoinType.SEMI, semi_branches)
 
 
 def _single_filter_variants(
