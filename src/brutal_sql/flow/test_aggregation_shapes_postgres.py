@@ -15,11 +15,17 @@ from brutal_sql.flow import (
     find_all_join_variants,
     generate_aggregation_shapes,
 )
-from brutal_sql.graph import Graph, find_spanning_trees, repeated_tables
+from brutal_sql.graph import (
+    AggregationShape,
+    Graph,
+    find_spanning_trees,
+    repeated_tables,
+)
 
 pytestmark = pytest.mark.postgres
 
-Row = tuple[tuple, tuple, tuple]
+Pair = tuple[str, str | None]
+Row = tuple[tuple[Pair, ...], tuple[tuple[str, str, str], ...], tuple[Pair, ...]]
 
 
 def brute_force_shapes(graph: Graph) -> list[Row]:
@@ -38,7 +44,9 @@ def brute_force_shapes(graph: Graph) -> list[Row]:
     # customer rows repeat once per order, so only orders measures get a slot
     items = [((), ())]
     items += [
-        (((t, n),), ()) for t, n, role in columns if role == "measure" and t == "orders"
+        ((("agg1", t, n),), ())
+        for t, n, role in columns
+        if role == "measure" and t == "orders"
     ]
     items += [((), ((table, "id"),)) for table in ("customer", "orders")]
     rows = []
@@ -48,10 +56,11 @@ def brute_force_shapes(graph: Graph) -> list[Row]:
     return sorted(rows)
 
 
-def as_row(shape) -> Row:  # type: ignore[no-untyped-def]
+def as_row(shape: AggregationShape) -> Row:
+    """The shape as plain tuples, slot ids included, for comparison."""
     return (
         tuple((c.table, c.column) for c in shape.group_columns),
-        tuple((s.table, s.column) for s in shape.agg_slots),
+        tuple((s.slot_id, s.table, s.column) for s in shape.agg_slots),
         tuple((c.table, c.key_column) for c in shape.count_items),
     )
 

@@ -7,6 +7,7 @@ import pytest
 from brutal_sql.flow import generate_aggregation_shapes, tree_key_text
 from brutal_sql.graph import (
     AggregationShape,
+    ColumnRole,
     Graph,
     GraphError,
     JoinTree,
@@ -14,6 +15,7 @@ from brutal_sql.graph import (
     TreeEdge,
     repeated_tables,
 )
+from brutal_sql.graph.annotation_roles import with_roles
 from brutal_sql.graph.test_aggregation_shape import make_roled_graph
 from brutal_sql.graph.test_join_tree import ITEMS_ORDER, ORDERS_CUSTOMER
 
@@ -105,3 +107,24 @@ def test_bad_caps_are_rejected(max_groupby: object, max_aggs: object) -> None:
 def test_a_non_tree_is_rejected() -> None:
     with pytest.raises(JoinTreeError, match="not a JoinTree"):
         generate_aggregation_shapes(keyed_graph(), "orders", 1, 1)  # type: ignore
+
+
+def test_tree_key_text_rejects_a_non_tree() -> None:
+    with pytest.raises(JoinTreeError, match="not a JoinTree"):
+        tree_key_text("orders")  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("role", [ColumnRole.CATEGORY, ColumnRole.MEASURE])
+def test_a_primary_key_annotated_with_another_role_is_not_counted(
+    role: ColumnRole,
+) -> None:
+    graph = keyed_graph()
+    nodes = [
+        with_roles(node, {"id": role}) if node.name == "customers" else node
+        for node in graph.nodes
+    ]
+    graph = Graph(graph.schema_name, nodes)
+    named = generate_aggregation_shapes(graph, chain(graph), 1, 2)
+    assert named
+    counted = {item.table for n in named for item in n.shape.count_items}
+    assert counted == {"orders", "order_items"}

@@ -4,9 +4,10 @@ A shape pairs a GROUP BY set (M2.03) with a set of AGG slots and distinct
 counts (M2.04, M2.05) holding at most max_aggs items, after the fan-out
 check (M2.06) has dropped AGG slots on repeated tables. The empty shape (no
 group column, no item) is the plain join tree, already a candidate, so it is
-left out, as is a group column that is also a distinct-count key. What is
-left always passes AggregationShape validation; a failure there is a bug and
-is raised, not skipped.
+left out, as is a group column that is also a distinct-count key. Shapes that
+would fail AggregationShape validation are dropped by filtering their parts
+first (group and slot columns by role, count keys by role key), so no
+exception is caught; one raised here is a bug.
 """
 
 from typing import NamedTuple
