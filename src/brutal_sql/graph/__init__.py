@@ -31,6 +31,7 @@ from brutal_sql.graph.errors import (
     GraphError,
     NodeNotFoundError,
 )
+from brutal_sql.graph.group_by_sets import eligible_group_columns, group_by_sets
 from brutal_sql.graph.join_combinations import generate_join_variants
 from brutal_sql.graph.join_key import CanonicalKey, canonical_key, unique_join_trees
 from brutal_sql.graph.join_rules import is_outer_eligible, is_tree_edge_outer_eligible
@@ -75,6 +76,8 @@ from brutal_sql.graph.spanning_trees import (
 )
 
 __all__ = [
+    "eligible_group_columns",
+    "group_by_sets",
     "AggSlot",
     "AggregationShape",
     "AggregationShapeError",
