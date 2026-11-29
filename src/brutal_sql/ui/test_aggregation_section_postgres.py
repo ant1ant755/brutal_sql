@@ -1,10 +1,8 @@
-"""Definition of done for ANT-63: the "Aggregation shapes" page on joins_shop.
+"""Definition of done for ANT-63: aggregation shapes on the Join trees page.
 
 Runs the real page with AppTest against the Docker Postgres. Never skipped:
 start the database with `docker compose up -d`.
 """
-
-from pathlib import Path
 
 import pytest
 from streamlit.testing.v1 import AppTest
@@ -13,13 +11,11 @@ from brutal_sql.db.connection_settings import ConnectionSettings
 from brutal_sql.flow import find_all_join_variants, generate_aggregation_shapes
 from brutal_sql.flow.join_tree_view import load_join_graph
 from brutal_sql.flow.test_golden_count_postgres import ANNOTATIONS_FILE
-from brutal_sql.graph import Graph, JoinTree
-from brutal_sql.ui import aggregation_shapes_page
+from brutal_sql.graph import Graph, JoinTree, JoinType
+from brutal_sql.ui import aggregation_section
+from brutal_sql.ui.test_join_trees_page import RUN_TIMEOUT, open_page
 
 pytestmark = pytest.mark.postgres
-
-PAGE_PATH = Path(__file__).parents[1] / "pages" / "2_Aggregation_shapes.py"
-RUN_TIMEOUT = 60
 
 
 def shop_graph(settings: ConnectionSettings) -> Graph:
@@ -27,49 +23,51 @@ def shop_graph(settings: ConnectionSettings) -> Graph:
     return load_join_graph(settings, ANNOTATIONS_FILE, ["employee"])
 
 
-def customer_orders_index(graph: Graph) -> tuple[int, JoinTree]:
+def customer_orders(graph: Graph) -> tuple[int, JoinTree]:
     """The position and tree of customer JOIN orders, rooted at customer."""
     for index, tree in enumerate(find_all_join_variants(graph, 2)):
+        inner = all(edge.join_type is JoinType.INNER for edge in tree.edges)
         if set(tree.tables) == {"customer", "orders"} and tree.root == "customer":
-            if all(edge.join_type.value == "inner" for edge in tree.edges):
+            if inner:
                 return index, tree
     raise AssertionError("no customer JOIN orders tree")
 
 
-def shown(tree_index: int = 0) -> AppTest:
-    """The page after showing joins_shop at caps 2/1/1 and choosing a tree."""
-    page = AppTest.from_file(str(PAGE_PATH)).run(timeout=RUN_TIMEOUT)
-    page.text_input(key="agg_schema").input("joins_shop")
-    page.number_input(key="agg_max_tables").set_value(2)
-    page.text_input(key="agg_annotations").input(str(ANNOTATIONS_FILE))
-    page.text_input(key="agg_left_out").input("employee")
-    page.button(key="agg_show").click()
+def shown(tree_index: int | None) -> AppTest:
+    """The page showing joins_shop at max_tables 2, caps 1/1, a tree chosen."""
+    page = open_page()
+    page.text_input(key="schema").input("joins_shop")
+    page.number_input(key="max_tables").set_value(2)
+    page.text_input(key="annotations").input(str(ANNOTATIONS_FILE))
+    page.text_input(key="left_out").input("employee")
+    page.button(key="show").click()
     page = page.run(timeout=RUN_TIMEOUT)
-    page.selectbox(key="agg_tree").set_value(tree_index)
-    return page.run(timeout=RUN_TIMEOUT)
+    if tree_index is not None:
+        page.selectbox(key="agg_tree").set_value(tree_index)
+        page = page.run(timeout=RUN_TIMEOUT)
+    return page
 
 
 def test_a_chosen_tree_lists_its_generated_shapes(
     joins_shop_schema: ConnectionSettings,
 ) -> None:
     graph = shop_graph(joins_shop_schema)
-    index, tree = customer_orders_index(graph)
+    index, tree = customer_orders(graph)
+    join_code = len(shown(None).code)
     page = shown(index)
     assert not page.error and not page.exception
     expected = len(generate_aggregation_shapes(graph, tree, 1, 1))
-    assert expected > 0
-    assert page.metric[1].value == str(expected)
-    assert len(page.code) == expected
-    assert page.table, "the count report should be shown"
+    assert expected > 0 and page.metric[2].value == str(expected)
+    assert len(page.code) == join_code + expected
 
 
 def test_running_a_shape_with_sum_shows_rows(
     joins_shop_schema: ConnectionSettings,
 ) -> None:
     graph = shop_graph(joins_shop_schema)
-    index, tree = customer_orders_index(graph)
+    index, tree = customer_orders(graph)
     shapes = generate_aggregation_shapes(graph, tree, 1, 1)
-    with_slot = next(i for i, n in enumerate(shapes) if n.shape.agg_slots)
+    with_slot = next(i for i, named in enumerate(shapes) if named.shape.agg_slots)
     page = shown(index)
     page.selectbox(key="agg_run_shape").set_value(with_slot)
     page.selectbox(key="agg_function").set_value("SUM")
@@ -82,13 +80,8 @@ def test_running_a_shape_with_sum_shows_rows(
 def test_an_estimate_over_the_limit_shows_the_error(
     joins_shop_schema: ConnectionSettings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(aggregation_shapes_page, "CANDIDATE_LIMIT", 5)
-    page = AppTest.from_file(str(PAGE_PATH)).run(timeout=RUN_TIMEOUT)
-    page.text_input(key="agg_schema").input("joins_shop")
-    page.text_input(key="agg_annotations").input(str(ANNOTATIONS_FILE))
-    page.text_input(key="agg_left_out").input("employee")
-    page.button(key="agg_show").click()
-    page = page.run(timeout=RUN_TIMEOUT)
+    monkeypatch.setattr(aggregation_section, "CANDIDATE_LIMIT", 5)
+    page = shown(None)
     assert not page.exception
     assert "over max_candidates 5" in page.error[0].value
-    assert not page.code and not page.table
+    assert page.metric[0].value, "the join trees are still shown"
