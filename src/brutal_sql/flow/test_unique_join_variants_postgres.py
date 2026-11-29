@@ -26,11 +26,11 @@ def test_left_from_either_side_of_a_nullable_key_gives_two_keys(
     graph = shop_without_employee(joins_shop_schema)
     tree = find_spanning_trees(graph, ["complaints", "orders"])[0]
     lefts = [
-        v
-        for v in generate_join_variants(graph, tree)
-        if v.edges[0].join_type is JoinType.LEFT
+        variant
+        for variant in generate_join_variants(graph, tree)
+        if variant.edges[0].join_type is JoinType.LEFT
     ]
-    assert sorted(v.root for v in lefts) == ["complaints", "orders"]
+    assert sorted(variant.root for variant in lefts) == ["complaints", "orders"]
     assert canonical_key(lefts[0]) != canonical_key(lefts[1])
     assert lefts[0].edges[0].edge_id == lefts[1].edges[0].edge_id
 

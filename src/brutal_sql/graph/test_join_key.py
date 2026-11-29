@@ -92,10 +92,10 @@ def test_unique_variants_have_distinct_keys_in_a_stable_order(graph: Graph) -> N
     tree = find_spanning_trees(graph, list(CHAIN))[0]
     variants = generate_join_variants(graph, tree)
     unique = unique_join_trees(variants)
-    keys = [canonical_key(t) for t in unique]
+    keys = [canonical_key(tree) for tree in unique]
     assert len(keys) == len(set(keys)) < len(variants)
     assert unique == unique_join_trees(generate_join_variants(graph, tree))
-    assert unique == [v for v in variants if v in unique]
+    assert unique == [variant for variant in variants if variant in unique]
 
 
 def test_canonical_key_rejects_a_non_tree() -> None:

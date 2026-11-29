@@ -7,7 +7,9 @@ no kept side ("") and a LEFT, ANTI or SEMI edge keeps its parent table. The
 wrapped flag is not part of the key: a LEFT bracket around a branch of LEFT
 edges is the same query without it, and every other bracket is forced by the
 tree's rules. Tables and edges are sorted, so the order a tree lists them in
-does not matter.
+does not matter. The key only merges trees that differ by root or by the
+wrapped flag; it does not prove other equivalences (e.g. orders SEMI
+(order_items JOIN products) gives the same rows as orders SEMI order_items).
 """
 
 from collections.abc import Iterable
