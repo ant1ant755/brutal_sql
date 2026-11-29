@@ -136,3 +136,59 @@ def test_a_non_shape_cannot_be_saved() -> None:
     slot = AggSlot("agg1", "orders", "billing_amount")
     with pytest.raises(AggregationShapeError, match="not an AggregationShape"):
         aggregation_shapes_to_json([("g1", slot)], schema_name="shop")  # type: ignore
+
+
+def first_shape(field: str, value: object) -> Change:
+    """A change that sets one field of the first saved shape."""
+    return lambda data: data["shapes"][0].update({field: value})
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        first_shape("shape_id", 5),
+        first_shape("shape_id", None),
+        first_shape("shape_id", ""),
+        first_shape("group_columns", [[["customers"], "name"]]),
+        first_shape("group_columns", [[{"a": 1}, "name"]]),
+        first_shape("agg_slots", [{"slot_id": "agg1", "table": 1, "column": "x"}]),
+        first_shape(
+            "agg_slots", [{"slot_id": "agg1", "table": "orders", "column": None}]
+        ),
+        first_shape("count_items", [{"table": "orders", "key_column": 3}]),
+        first_shape("count_items", [{"table": "", "key_column": "id"}]),
+        first_shape("count_items", [{"table": ["orders"], "key_column": "id"}]),
+        first_shape("extra", "key"),
+        first_shape("tree_key", {"tables": [1], "edges": []}),
+    ],
+)
+def test_wrong_types_raise_an_aggregation_shape_error(change: Change) -> None:
+    with pytest.raises(AggregationShapeError):
+        reload(edited(change))
+
+
+@pytest.mark.parametrize("version", [True, 1.0])
+def test_a_version_that_only_equals_1_is_rejected(version: object) -> None:
+    text = edited(lambda data: data.update(format_version=version))
+    with pytest.raises(AggregationShapeError, match="unsupported aggregation shape"):
+        reload(text)
+
+
+def test_a_repeated_shape_id_is_rejected() -> None:
+    def repeat_first(data: Data) -> None:
+        data["shapes"][1]["shape_id"] = data["shapes"][0]["shape_id"]
+
+    with pytest.raises(AggregationShapeError, match="repeats a shape_id"):
+        reload(edited(repeat_first))
+
+
+@pytest.mark.parametrize("item", [[1], ("g1",), (5, None)])
+def test_saving_a_bad_item_is_rejected(item: object) -> None:
+    with pytest.raises(AggregationShapeError):
+        aggregation_shapes_to_json([item], schema_name="shop")  # type: ignore
+
+
+def test_saving_a_bad_shape_id_is_rejected() -> None:
+    bad_item = (5, saved_shapes()[1][0].shape)
+    with pytest.raises(AggregationShapeError, match="shape_id must be a non-blank"):
+        aggregation_shapes_to_json([bad_item], schema_name="shop")  # type: ignore

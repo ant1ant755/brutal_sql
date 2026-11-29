@@ -49,7 +49,7 @@ def aggregation_shapes_to_json(
     shapes: Iterable[IdentifiedShape], *, schema_name: str
 ) -> str:
     """Return (shape_id, shape) pairs of one schema as indented JSON text."""
-    entries = [_shape_to_dict(shape_id, shape) for shape_id, shape in shapes]
+    entries = [_shape_to_dict(*_identified(item)) for item in shapes]
     data = {
         "format_version": AGGREGATION_FORMAT_VERSION,
         "schema_name": schema_name,
@@ -58,10 +58,18 @@ def aggregation_shapes_to_json(
     return json.dumps(data, indent=2)
 
 
-def _shape_to_dict(shape_id: str, shape: AggregationShape) -> dict[str, Any]:
-    """Return one shape as plain dicts and lists."""
+def _identified(item: object) -> IdentifiedShape:
+    """Return item as a (shape_id, shape) pair, else raise."""
+    if not isinstance(item, tuple) or len(item) != 2:
+        raise AggregationShapeError(f"expected a (shape_id, shape) pair, got {item!r}")
+    shape_id, shape = item
     if not isinstance(shape, AggregationShape):
         raise AggregationShapeError(f"not an AggregationShape: {shape!r}")
+    return _text(shape_id, "shape_id"), shape
+
+
+def _shape_to_dict(shape_id: str, shape: AggregationShape) -> dict[str, Any]:
+    """Return one shape as plain dicts and lists."""
     key = canonical_key(shape.tree)
     return {
         "shape_id": shape_id,
@@ -101,7 +109,11 @@ def aggregation_shapes_from_json(
     if not isinstance(entries, list):
         raise AggregationShapeError("aggregation shape JSON needs a 'shapes' list")
     by_key = {canonical_key(tree): tree for tree in trees}
-    return [_shape_from_dict(entry, graph, by_key) for entry in entries]
+    shapes = [_shape_from_dict(entry, graph, by_key) for entry in entries]
+    ids = [shape_id for shape_id, _ in shapes]
+    if len(set(ids)) != len(ids):
+        raise AggregationShapeError("aggregation shape JSON repeats a shape_id")
+    return shapes
 
 
 def _parse(text: str) -> dict[str, Any]:
@@ -116,9 +128,10 @@ def _parse(text: str) -> dict[str, Any]:
         ) from error
     if not isinstance(data, dict):
         raise AggregationShapeError("aggregation shape JSON must be an object")
-    if data.get("format_version") != AGGREGATION_FORMAT_VERSION:
+    version = data.get("format_version")
+    if type(version) is not int or version != AGGREGATION_FORMAT_VERSION:
         raise AggregationShapeError(
-            f"unsupported aggregation shape format {data.get('format_version')!r}; "
+            f"unsupported aggregation shape format {version!r}; "
             f"expected {AGGREGATION_FORMAT_VERSION}"
         )
     return data
@@ -128,9 +141,9 @@ def _shape_from_dict(
     entry: object, graph: Graph, by_key: dict[CanonicalKey, JoinTree]
 ) -> IdentifiedShape:
     """Rebuild one shape on its tree and check it again."""
-    if not isinstance(entry, dict) or not set(SHAPE_KEYS) <= set(entry):
+    if not isinstance(entry, dict) or set(entry) != set(SHAPE_KEYS):
         raise AggregationShapeError(f"malformed aggregation shape entry: {entry!r}")
-    shape_id = entry["shape_id"]
+    shape_id = _text(entry["shape_id"], "shape_id")
     tree = by_key.get(_key_from_dict(entry["tree_key"]))
     if tree is None:
         raise AggregationShapeError(
@@ -148,12 +161,15 @@ def _key_from_dict(value: object) -> CanonicalKey:
     """Return the CanonicalKey a 'tree_key' entry describes."""
     if not isinstance(value, dict) or set(value) != {"tables", "edges"}:
         raise AggregationShapeError(f"malformed tree_key: {value!r}")
-    tables = tuple(str(table) for table in _list(value["tables"]))
+    tables = tuple(_text(table, "tree_key table") for table in _list(value["tables"]))
     edges = []
     for edge in _list(value["edges"]):
         if not isinstance(edge, list) or len(edge) != 3:
             raise AggregationShapeError(f"malformed tree_key edge: {edge!r}")
-        edges.append((str(edge[0]), str(edge[1]), str(edge[2])))
+        edge_id, join_type = _text(edge[0], "edge_id"), _text(edge[1], "join_type")
+        if not isinstance(edge[2], str):
+            raise AggregationShapeError(f"malformed tree_key edge: {edge!r}")
+        edges.append((edge_id, join_type, edge[2]))
     return CanonicalKey(tables, tuple(edges))
 
 
@@ -181,23 +197,37 @@ def _pair(value: object) -> tuple[str, str]:
     """Return a [table, column] entry as a pair."""
     if not isinstance(value, list) or len(value) != 2:
         raise AggregationShapeError(f"expected [table, column], got {value!r}")
-    return value[0], value[1]
+    return _text(value[0], "group table"), _text(value[1], "group column")
 
 
 def _slot(value: object) -> AggSlot:
     """Rebuild one AggSlot; AggSlot checks its fields."""
     fields = _fields(value, ("slot_id", "table", "column"))
-    return AggSlot(fields["slot_id"], fields["table"], fields["column"])
+    return AggSlot(
+        fields["slot_id"],
+        _text(fields["table"], "agg slot table"),
+        _text(fields["column"], "agg slot column"),
+    )
 
 
 def _count(value: object) -> CountItem:
     """Rebuild one CountItem; AggregationShape checks it against the graph."""
     fields = _fields(value, ("table", "key_column"))
-    return CountItem(fields["table"], fields["key_column"])
+    key_column = fields["key_column"]
+    if key_column is not None:
+        key_column = _text(key_column, "count key_column")
+    return CountItem(_text(fields["table"], "count table"), key_column)
 
 
 def _fields(value: object, keys: tuple[str, ...]) -> dict[str, Any]:
     """Return a dict entry that has exactly the given keys, else raise."""
     if not isinstance(value, dict) or set(value) != set(keys):
         raise AggregationShapeError(f"expected keys {list(keys)}, got {value!r}")
+    return value
+
+
+def _text(value: object, what: str) -> str:
+    """Return value if it is a non-blank string, else raise."""
+    if not isinstance(value, str) or not value.strip():
+        raise AggregationShapeError(f"{what} must be a non-blank string, got {value!r}")
     return value
