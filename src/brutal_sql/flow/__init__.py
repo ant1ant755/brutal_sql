@@ -1,5 +1,10 @@
 """Flows that fetch a database schema and turn it into an entity graph."""
 
+from brutal_sql.flow.aggregation_report import (
+    AggregationCountRow,
+    count_aggregation_shapes,
+    format_aggregation_counts,
+)
 from brutal_sql.flow.aggregation_shapes import (
     NamedShape,
     generate_aggregation_shapes,
@@ -33,6 +38,9 @@ from brutal_sql.flow.size_estimate import (
 )
 
 __all__ = [
+    "AggregationCountRow",
+    "count_aggregation_shapes",
+    "format_aggregation_counts",
     "CandidateLimitError",
     "MAX_CANDIDATES",
     "SizeEstimateRow",
