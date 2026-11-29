@@ -6,10 +6,12 @@ real query mixes them: orders JOIN customer, and orders ANTI complaints
 the root outward, its allowed types depend on the edges above it:
 
 - above it only INNER edges: INNER, or (when eligible, see join_rules) LEFT,
-  LEFT wrapped around an INNER branch, ANTI or SEMI;
-- inside an ANTI or SEMI branch, or a bracketed LEFT branch: INNER only;
-- under an unwrapped LEFT edge: LEFT only (an INNER edge there would turn the
-  LEFT join into an inner join, see the JoinTree guard).
+  LEFT wrapped around its branch (bracketed), ANTI or SEMI;
+- inside an ANTI or SEMI branch: INNER only;
+- inside a bracketed LEFT branch: INNER, LEFT or bracketed LEFT, but no ANTI
+  or SEMI: customer LEFT JOIN (complaints LEFT JOIN orders);
+- under an unwrapped LEFT edge: LEFT or bracketed LEFT only (an INNER edge
+  there would turn the LEFT join into an inner join, see the JoinTree guard).
 
 ANTI and SEMI edges are always wrapped: their whole branch sits inside the
 NOT EXISTS / EXISTS subquery.
@@ -26,6 +28,7 @@ from brutal_sql.graph.schema_graph import Graph
 FREE = "free"
 INNER_ONLY = "inner only"
 LEFT_ONLY = "left only"
+BRACKETED = "bracketed"
 
 _Option = tuple[TreeEdge, str]
 _Partial = tuple[dict[str, TreeEdge], dict[str, str]]
@@ -74,13 +77,13 @@ def _edge_options(
     """Return (typed edge, context for its child) pairs allowed for edge."""
     if context == INNER_ONLY:
         return [(edge, INNER_ONLY)]
-    options = [] if context == LEFT_ONLY else [(edge, FREE)]
+    options = [] if context == LEFT_ONLY else [(edge, context)]
     if not is_tree_edge_outer_eligible(graph, edge):
         return options
     options.append((replace(edge, join_type=JoinType.LEFT), LEFT_ONLY))
     if has_branch:
         bracketed = replace(edge, join_type=JoinType.LEFT, wrapped=True)
-        options.append((bracketed, INNER_ONLY))
+        options.append((bracketed, BRACKETED))
     if context == FREE:
         for join_type in (JoinType.ANTI, JoinType.SEMI):
             filtered = replace(edge, join_type=join_type, wrapped=True)

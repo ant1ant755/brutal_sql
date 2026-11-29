@@ -15,7 +15,7 @@ from brutal_sql.graph import (
     find_spanning_trees,
     generate_join_variants,
 )
-from brutal_sql.graph.test_join_combinations import edges_above
+from brutal_sql.graph.test_join_combinations import brute_force_variants, edges_above
 from brutal_sql.sql import build_join_sql
 from brutal_sql.sql.test_join_builder_postgres import shop_connection  # noqa: F401
 
@@ -25,7 +25,10 @@ FILTERS = (JoinType.ANTI, JoinType.SEMI)
 
 
 def shape(tree: JoinTree) -> set[tuple[str, str, JoinType]]:
-    return {(e.parent_table, e.child_table, e.join_type) for e in tree.edges}
+    """Return the tree's edges as (parent, child, join type)."""
+    return {
+        (edge.parent_table, edge.child_table, edge.join_type) for edge in tree.edges
+    }
 
 
 def test_orders_with_their_customer_that_got_no_complaint(
@@ -84,3 +87,14 @@ def test_every_variant_up_to_three_tables_runs(
     assert variants
     for variant in variants:
         shop_connection.exec_driver_sql(build_join_sql(graph, variant)).fetchall()
+
+
+def test_generator_matches_the_rules_on_joins_shop(
+    joins_shop_schema: ConnectionSettings,
+) -> None:
+    graph = shop_without_employee(joins_shop_schema)
+    trees = find_all_join_trees(graph, 4)
+    assert trees
+    for tree in trees:
+        generated = generate_join_variants(graph, tree)
+        assert set(generated) == brute_force_variants(graph, tree)
