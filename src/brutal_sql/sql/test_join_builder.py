@@ -8,12 +8,11 @@ from brutal_sql.graph import (
     Graph,
     JoinTree,
     JoinTreeError,
-    JoinType,
     TreeEdge,
     find_spanning_trees,
 )
 from brutal_sql.graph.test_join_tree import ORDERS_CUSTOMER, make_graph
-from brutal_sql.graph.test_mirror_join_trees import MANAGER_KEY, make_staff_graph
+from brutal_sql.graph.test_mirror_join_trees import make_staff_graph
 from brutal_sql.graph.test_schema_graph import make_unlinked_graph
 from brutal_sql.sql import SqlBuildError, build_join_sql, quote_identifier
 
@@ -116,16 +115,6 @@ def test_edge_not_in_the_graph_raises_before_building() -> None:
     other_graph = make_unlinked_graph()
     with pytest.raises(JoinTreeError, match="unknown edge_id"):
         build_join_sql(other_graph, tree)
-
-
-def test_join_type_not_supported_yet_is_rejected() -> None:
-    # SEMI is the last join type to get SQL in M1 (ANT-34), which will replace
-    # this test when it adds SEMI support.
-    graph = make_staff_graph()
-    edge = TreeEdge(MANAGER_KEY, "employee", "managers", JoinType.SEMI, wrapped=True)
-    tree = JoinTree("employee", ("employee", "managers"), (edge,), graph=graph)
-    with pytest.raises(SqlBuildError, match="not supported"):
-        build_join_sql(graph, tree)
 
 
 def test_non_tree_is_rejected() -> None:

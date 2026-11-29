@@ -169,17 +169,36 @@ def generate_anti_variants(
     INNER inside the NOT EXISTS (customers who never ordered a product).
     Raises JoinTreeError if the tree has a non-INNER edge.
     """
-    _require_all_inner(tree, "ANTI")
+    return _single_filter_variants(graph, tree, JoinType.ANTI, anti_branches)
+
+
+def generate_semi_variants(graph: Graph, tree: JoinTree) -> list[JoinTree]:
+    """Return every single-edge SEMI variant of an all-INNER tree.
+
+    Like generate_anti_variants, but the eligible leaf edge becomes SEMI with
+    wrapped=True: keep the parent rows that have at least one matching child,
+    each once (EXISTS). Customers who placed an order. One SEMI edge per
+    variant, leaf edges only. Raises JoinTreeError if the tree has a
+    non-INNER edge.
+    """
+    return _single_filter_variants(graph, tree, JoinType.SEMI, False)
+
+
+def _single_filter_variants(
+    graph: Graph, tree: JoinTree, join_type: JoinType, branches: bool
+) -> list[JoinTree]:
+    """Return the variants with one eligible edge made join_type (ANTI/SEMI)."""
+    _require_all_inner(tree, join_type.name)
     variants = []
     for root in sorted(tree.tables):
         rooted = reroot_tree(graph, tree, root)
         for edge in rooted.edges:
             if not is_tree_edge_outer_eligible(graph, edge):
                 continue
-            if edges_below(rooted, edge) and not anti_branches:
+            if edges_below(rooted, edge) and not branches:
                 continue
-            anti = replace(edge, join_type=JoinType.ANTI, wrapped=True)
-            edges = tuple(anti if e == edge else e for e in rooted.edges)
+            marked = replace(edge, join_type=join_type, wrapped=True)
+            edges = tuple(marked if e == edge else e for e in rooted.edges)
             variants.append(JoinTree(root, rooted.tables, edges, graph=graph))
     return variants
 
