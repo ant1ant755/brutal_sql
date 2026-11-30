@@ -19,7 +19,12 @@ annotated. Table names are read with "_" as a space ("order items"). The child
 edges of each table are taken in canonical-key order (edge_id, then join
 type), so the same tree always gives the same sentence, whatever order it
 lists its edges in. The sentence ends with a full stop.
+
+``tree_sentences`` gives an inner-only tree one sentence per entity table,
+each walked from that table as its subject; see its docstring.
 """
+
+import logging
 
 from brutal_sql.graph import (
     PLACEHOLDER_VERBS,
@@ -28,7 +33,9 @@ from brutal_sql.graph import (
     JoinTree,
     JoinType,
     NodeNotFoundError,
+    TableType,
     TreeEdge,
+    reroot_tree,
 )
 from brutal_sql.sentences.templates import (
     SentenceTemplateError,
@@ -41,6 +48,8 @@ BRANCH_SEPARATOR = " and "
 """Joins the phrases of branches that leave the same table."""
 
 FULL_STOP = "."
+
+logger = logging.getLogger(__name__)
 
 
 class SkeletonSentenceError(SentenceTemplateError):
@@ -56,11 +65,68 @@ def skeleton_sentence(graph: Graph, tree: JoinTree) -> str:
     edge of the tree is missing from graph or has no real verb (a placeholder
     such as "TODO").
     """
+    _require_graph_and_tree(graph, tree)
+    return _subtree_phrase(graph, tree, tree.root) + FULL_STOP
+
+
+def tree_sentences(graph: Graph, tree: JoinTree) -> list[str]:
+    """Return the sentences for tree: one per subject a question may start from.
+
+    An inner-only tree (every edge INNER) is the same SQL from any root, so it
+    gets one sentence per table whose ontology type is entity, each walked
+    from that table: the tree's root first if it is an entity, then the
+    others by name. customer INNER orders gives ["customer placed orders.",
+    "orders placed by customer."]. Dimension tables and tables with no type
+    are never the subject. A tree with a LEFT, ANTI or SEMI edge gets one
+    sentence, from its own root, since the kept side decides the subject. An
+    inner-only tree with no entity table falls back to its own root and logs
+    a warning. All sentences describe this one tree and its SQL.
+    Raises SkeletonSentenceError as skeleton_sentence does, for any of the
+    sentences.
+    """
+    _require_graph_and_tree(graph, tree)
+    if not _is_inner_only(tree):
+        return [skeleton_sentence(graph, tree)]
+    subjects = _entity_subjects(graph, tree)
+    if not subjects:
+        logger.warning(
+            "join tree rooted at %r has no entity table among %r; "
+            "using its own root as the subject",
+            tree.root,
+            list(tree.tables),
+        )
+        return [skeleton_sentence(graph, tree)]
+    return [_sentence_from(graph, tree, subject) for subject in subjects]
+
+
+def _require_graph_and_tree(graph: object, tree: object) -> None:
+    """Raise SkeletonSentenceError unless graph is a Graph and tree a JoinTree."""
     if not isinstance(graph, Graph):
         raise SkeletonSentenceError(f"not a Graph: {graph!r}")
     if not isinstance(tree, JoinTree):
         raise SkeletonSentenceError(f"not a JoinTree: {tree!r}")
-    return _subtree_phrase(graph, tree, tree.root) + FULL_STOP
+
+
+def _is_inner_only(tree: JoinTree) -> bool:
+    """True when every edge of tree is an INNER join (or it has no edges)."""
+    return all(edge.join_type is JoinType.INNER for edge in tree.edges)
+
+
+def _entity_subjects(graph: Graph, tree: JoinTree) -> list[str]:
+    """Return the entity tables of tree: the root first, then the rest by name."""
+    others = sorted(table for table in tree.tables if table != tree.root)
+    return [
+        table
+        for table in [tree.root, *others]
+        if graph.get_node(table).table_type is TableType.ENTITY
+    ]
+
+
+def _sentence_from(graph: Graph, tree: JoinTree, subject: str) -> str:
+    """Return the sentence for tree walked from subject, one of its tables."""
+    if subject == tree.root:
+        return skeleton_sentence(graph, tree)
+    return skeleton_sentence(graph, reroot_tree(graph, tree, subject))
 
 
 def _subtree_phrase(graph: Graph, tree: JoinTree, table: str) -> str:
