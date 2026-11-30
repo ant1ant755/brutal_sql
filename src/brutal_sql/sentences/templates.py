@@ -33,6 +33,11 @@ ANTI       ``{parent} not {verb} {child}``      customer not placed orders
 SEMI       ``{parent} who {verb} {child}``      customer who placed orders
 One table  ``{parent}``                         customer
 =========  ===================================  ======================================
+
+A SEMI edge whose verb is passive (ends in " by", e.g. "managed by") reads
+badly with the SEMI template ("employee who managed by managers"), so
+``phrase_join`` uses ``PASSIVE_SEMI_TEMPLATE`` for it instead: "employee who
+were managed by managers". ``phrase_edge`` always uses ``EDGE_TEMPLATES``.
 """
 
 from collections.abc import Mapping
@@ -53,6 +58,12 @@ EDGE_TEMPLATES: Mapping[JoinType, str] = MappingProxyType(
 TABLE_TEMPLATE = "{parent}"
 """Format string for a tree of one table, with ``{parent}`` only."""
 
+PASSIVE_SEMI_TEMPLATE = "{parent} who were {verb} {child}"
+"""Format string for a SEMI edge with a passive verb (see ``is_passive_verb``)."""
+
+PASSIVE_VERB_ENDING = " by"
+"""A verb ending in this word is passive, e.g. "placed by", "managed by"."""
+
 
 class SentenceTemplateError(ValueError):
     """Raised when a phrase cannot be built from the given join type or words."""
@@ -69,6 +80,29 @@ def phrase_edge(join_type: JoinType | str, parent: str, verb: str, child: str) -
     template = EDGE_TEMPLATES[_to_join_type(join_type)]
     _require_words(parent=parent, verb=verb, child=child)
     return template.format(parent=parent, verb=verb, child=child)
+
+
+def phrase_join(join_type: JoinType | str, parent: str, verb: str, child: str) -> str:
+    """Return the phrase for one join, with passive SEMI verbs reworded.
+
+    Same as phrase_edge, except that a SEMI join with a passive verb uses
+    PASSIVE_SEMI_TEMPLATE: phrase_join("semi", "employee", "managed by",
+    "managers") returns "employee who were managed by managers". Raises
+    SentenceTemplateError for an unknown join type or blank words.
+    """
+    if _to_join_type(join_type) is JoinType.SEMI and is_passive_verb(verb):
+        _require_words(parent=parent, verb=verb, child=child)
+        return PASSIVE_SEMI_TEMPLATE.format(parent=parent, verb=verb, child=child)
+    return phrase_edge(join_type, parent, verb, child)
+
+
+def is_passive_verb(verb: str) -> bool:
+    """True when verb is passive, i.e. ends in " by" ("placed by").
+
+    Raises SentenceTemplateError when verb is not a non-blank string.
+    """
+    _require_words(verb=verb)
+    return verb.strip().endswith(PASSIVE_VERB_ENDING)
 
 
 def phrase_table(table: str) -> str:
