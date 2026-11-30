@@ -10,7 +10,9 @@ How to change the wording:
   one-table ``TABLE_TEMPLATE``. Keep the placeholders ``{parent}``, ``{verb}``
   and ``{child}`` (``TABLE_TEMPLATE`` uses ``{parent}`` only).
 * Every ``JoinType`` must keep a template; a test checks this.
-* Update the exact-sentence tests in ``test_templates.py`` to the new wording.
+* Changing the wording also changes the exact-sentence tests in
+  ``test_templates.py``. Get the user's approval before editing them
+  (CLAUDE.md testing rules).
 
 Inputs are used exactly as given. Callers pass the table's readable name (a
 mirror table's role name, e.g. ``managers``) and the verb exactly as written
