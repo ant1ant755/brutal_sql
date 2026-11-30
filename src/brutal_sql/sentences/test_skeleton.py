@@ -115,10 +115,28 @@ def test_semi_with_a_passive_verb_reads_who_were() -> None:
     )
 
 
-def test_bracketed_left_branch_is_one_unit_with_the_left_template() -> None:
+def test_left_edge_to_a_leaf_uses_the_left_template() -> None:
+    left = TreeEdge(ORDERS_CUSTOMER, "customer", "orders", JoinType.LEFT)
+    assert skeleton_sentence(GRAPH, tree("customer", [left])) == (
+        "customer, with orders placed if any."
+    )
+
+
+def test_bracketed_left_keeps_the_verb_next_to_its_own_table() -> None:
     left = wrapped(ORDERS_CUSTOMER, "customer", "orders", JoinType.LEFT)
     assert skeleton_sentence(GRAPH, tree("customer", [left, ORDERS_ITEMS])) == (
-        "customer, with orders contains order items placed if any."
+        "customer, with orders placed if any, orders contains order items."
+    )
+
+
+def test_left_under_left_keeps_each_verb_next_to_its_table() -> None:
+    edges = [
+        TreeEdge(ORDERS_CUSTOMER, "customer", "orders", JoinType.LEFT),
+        TreeEdge(COMPLAINTS_ORDER, "orders", "complaints", JoinType.LEFT),
+    ]
+    assert skeleton_sentence(GRAPH, tree("customer", edges)) == (
+        "customer, with orders placed if any, "
+        "orders, with complaints received if any."
     )
 
 

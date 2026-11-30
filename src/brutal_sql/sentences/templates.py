@@ -38,6 +38,16 @@ A SEMI edge whose verb is passive (ends in " by", e.g. "managed by") reads
 badly with the SEMI template ("employee who managed by managers"), so
 ``phrase_join`` uses ``PASSIVE_SEMI_TEMPLATE`` for it instead: "employee who
 were managed by managers". ``phrase_edge`` always uses ``EDGE_TEMPLATES``.
+
+A LEFT edge whose child has branches of its own uses ``LEFT_BRANCH_TEMPLATE``
+(see ``phrase_left_branch``): the LEFT phrase names only the child table, so
+the verb stays next to its own table, and the child's branches follow as a
+clause about the child: "orders, with complaints received if any, complaints
+filed by customer".
+
+Sentence builders call ``phrase_join`` (and ``phrase_left_branch``), not
+``phrase_edge``, so these rewordings apply. ``phrase_join`` also strips
+spaces around the verb.
 """
 
 from collections.abc import Mapping
@@ -60,6 +70,12 @@ TABLE_TEMPLATE = "{parent}"
 
 PASSIVE_SEMI_TEMPLATE = "{parent} who were {verb} {child}"
 """Format string for a SEMI edge with a passive verb (see ``is_passive_verb``)."""
+
+LEFT_BRANCH_TEMPLATE = "{parent}, with {child} {verb} if any, {branches}"
+"""Format string for a LEFT edge whose child has its own branches.
+
+``{branches}`` is the phrase of the child's branches, starting with the child.
+"""
 
 PASSIVE_VERB_ENDING = " by"
 """A verb ending in this word is passive, e.g. "placed by", "managed by"."""
@@ -85,15 +101,32 @@ def phrase_edge(join_type: JoinType | str, parent: str, verb: str, child: str) -
 def phrase_join(join_type: JoinType | str, parent: str, verb: str, child: str) -> str:
     """Return the phrase for one join, with passive SEMI verbs reworded.
 
-    Same as phrase_edge, except that a SEMI join with a passive verb uses
-    PASSIVE_SEMI_TEMPLATE: phrase_join("semi", "employee", "managed by",
-    "managers") returns "employee who were managed by managers". Raises
-    SentenceTemplateError for an unknown join type or blank words.
+    Same as phrase_edge, except that the verb is stripped of outer spaces and
+    a SEMI join with a passive verb uses PASSIVE_SEMI_TEMPLATE:
+    phrase_join("semi", "employee", "managed by", "managers") returns
+    "employee who were managed by managers". Raises SentenceTemplateError for
+    an unknown join type or blank words.
     """
-    if _to_join_type(join_type) is JoinType.SEMI and is_passive_verb(verb):
-        _require_words(parent=parent, verb=verb, child=child)
+    resolved = _to_join_type(join_type)
+    _require_words(parent=parent, verb=verb, child=child)
+    verb = verb.strip()
+    if resolved is JoinType.SEMI and is_passive_verb(verb):
         return PASSIVE_SEMI_TEMPLATE.format(parent=parent, verb=verb, child=child)
-    return phrase_edge(join_type, parent, verb, child)
+    return phrase_edge(resolved, parent, verb, child)
+
+
+def phrase_left_branch(parent: str, verb: str, child: str, branches: str) -> str:
+    """Return the phrase for a LEFT join whose child has branches of its own.
+
+    The verb stays next to its own table: phrase_left_branch("orders",
+    "received", "complaints", "complaints filed by customer") returns
+    "orders, with complaints received if any, complaints filed by customer".
+    Raises SentenceTemplateError for blank words.
+    """
+    _require_words(parent=parent, verb=verb, child=child, branches=branches)
+    return LEFT_BRANCH_TEMPLATE.format(
+        parent=parent, verb=verb.strip(), child=child, branches=branches
+    )
 
 
 def is_passive_verb(verb: str) -> bool:

@@ -8,8 +8,11 @@ child's whole branch fills the template's ``{child}`` slot. So:
   order items";
 * branches from the same table are joined with "and": "orders placed by
   customer and orders received complaints";
-* an ANTI, SEMI or bracketed LEFT branch is phrased as one unit with its inner
-  edges: "customer not placed orders contains order items".
+* an ANTI or SEMI branch is phrased as one unit with its inner edges:
+  "customer not placed orders contains order items";
+* a LEFT edge names only its child table, so the verb stays next to it, and
+  the child's own branches follow as a clause about the child: "orders, with
+  complaints received if any, complaints filed by customer".
 
 Verbs come from the graph edge walked from parent to child, exactly as
 annotated. Table names are read with "_" as a space ("order items"). The child
@@ -23,12 +26,14 @@ from brutal_sql.graph import (
     Edge,
     Graph,
     JoinTree,
+    JoinType,
     NodeNotFoundError,
     TreeEdge,
 )
 from brutal_sql.sentences.templates import (
     SentenceTemplateError,
     phrase_join,
+    phrase_left_branch,
     phrase_table,
 )
 
@@ -63,16 +68,23 @@ def _subtree_phrase(graph: Graph, tree: JoinTree, table: str) -> str:
     children = _child_edges(tree, table)
     if not children:
         return phrase_table(_readable_name(table))
-    branches = [
-        phrase_join(
-            edge.join_type,
-            _readable_name(table),
-            _verb_for(graph, edge),
-            _subtree_phrase(graph, tree, edge.child_table),
-        )
-        for edge in children
-    ]
+    branches = [_edge_phrase(graph, tree, edge) for edge in children]
     return BRANCH_SEPARATOR.join(branches)
+
+
+def _edge_phrase(graph: Graph, tree: JoinTree, edge: TreeEdge) -> str:
+    """Return the phrase for one edge and the child's branches below it.
+
+    A LEFT edge names only its child table, so its verb stays next to that
+    table; the child's own branches follow as a clause about the child.
+    """
+    parent = _readable_name(edge.parent_table)
+    verb = _verb_for(graph, edge)
+    below = _subtree_phrase(graph, tree, edge.child_table)
+    if edge.join_type is JoinType.LEFT and _child_edges(tree, edge.child_table):
+        child = _readable_name(edge.child_table)
+        return phrase_left_branch(parent, verb, child, below)
+    return phrase_join(edge.join_type, parent, verb, below)
 
 
 def _child_edges(tree: JoinTree, table: str) -> list[TreeEdge]:

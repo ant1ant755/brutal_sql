@@ -16,6 +16,7 @@ pytestmark = pytest.mark.postgres
 ORDERS_CUSTOMER = "orders_customer_id_fkey"
 ITEMS_ORDER = "order_items_order_id_fkey"
 COMPLAINTS_ORDER = "complaints_order_id_fkey"
+COMPLAINTS_CUSTOMER = "complaints_customer_id_fkey"
 
 
 @pytest.fixture(scope="module")
@@ -51,6 +52,16 @@ def test_branches_on_joins_shop_are_joined_with_and(graph: Graph) -> None:
     )
 
 
+def test_left_edge_whose_child_has_a_branch(graph: Graph) -> None:
+    edges = [
+        TreeEdge(COMPLAINTS_ORDER, "orders", "complaints", JoinType.LEFT, True),
+        TreeEdge(COMPLAINTS_CUSTOMER, "complaints", "customer"),
+    ]
+    assert sentence(graph, "orders", edges) == (
+        "orders, with complaints received if any, complaints filed by customer."
+    )
+
+
 def test_every_tree_gets_a_sentence(graph: Graph) -> None:
     trees = find_all_join_variants(graph, 5)
     sentences = [skeleton_sentence(graph, tree) for tree in trees]
@@ -58,11 +69,14 @@ def test_every_tree_gets_a_sentence(graph: Graph) -> None:
     assert all(text.strip(" .") and text.endswith(".") for text in sentences)
 
 
-def test_sentences_are_the_same_across_runs(graph: Graph) -> None:
+def test_sentences_are_the_same_across_runs(
+    graph: Graph, joins_shop_schema: ConnectionSettings
+) -> None:
+    rebuilt = annotated_shop(joins_shop_schema)
     first = [
         skeleton_sentence(graph, tree) for tree in find_all_join_variants(graph, 5)
     ]
     second = [
-        skeleton_sentence(graph, tree) for tree in find_all_join_variants(graph, 5)
+        skeleton_sentence(rebuilt, tree) for tree in find_all_join_variants(rebuilt, 5)
     ]
     assert first == second
