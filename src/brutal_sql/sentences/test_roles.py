@@ -8,6 +8,7 @@ from brutal_sql.sentences.skeleton import SkeletonSentenceError
 from brutal_sql.sentences.test_skeleton_roles import (
     BILLING,
     MANAGER_KEY,
+    SHIPPING,
     STAFF,
     annotated_orders,
     same_verb,
@@ -54,4 +55,34 @@ def test_child_name_with_a_shared_verb_and_no_roles_raises() -> None:
     graph = same_verb(None, None)
     tree_edge = TreeEdge(BILLING, "orders", "address")
     with pytest.raises(SkeletonSentenceError, match="need distinct role names"):
+        child_name(graph, tree_edge, graph_edge(graph, tree_edge))
+
+
+@pytest.mark.parametrize("name", ["", "   ", None, 7])
+def test_readable_name_of_a_blank_or_non_text_name_raises(name: object) -> None:
+    with pytest.raises(SkeletonSentenceError, match="non-blank string"):
+        readable_name(name)  # type: ignore[arg-type]
+
+
+def test_role_name_is_read_with_spaces() -> None:
+    graph = same_verb("billing_contact", "shipping_contact")
+    tree_edge = TreeEdge(BILLING, "orders", "address")
+    assert child_name(graph, tree_edge, graph_edge(graph, tree_edge)) == (
+        "billing contact address"
+    )
+
+
+def test_error_names_the_edge_without_a_role_name() -> None:
+    graph = same_verb("billing", None)
+    tree_edge = TreeEdge(BILLING, "orders", "address")
+    with pytest.raises(SkeletonSentenceError) as raised:
+        child_name(graph, tree_edge, graph_edge(graph, tree_edge))
+    assert f"edge '{SHIPPING}' has no role name" in str(raised.value)
+    assert f"edge '{BILLING}' has no role name" not in str(raised.value)
+
+
+def test_error_names_the_repeated_role_name() -> None:
+    graph = same_verb("home", "home")
+    tree_edge = TreeEdge(BILLING, "orders", "address")
+    with pytest.raises(SkeletonSentenceError, match="'home' is used more than once"):
         child_name(graph, tree_edge, graph_edge(graph, tree_edge))

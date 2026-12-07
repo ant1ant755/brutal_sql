@@ -10,6 +10,7 @@ import pytest
 from brutal_sql.db.connection_settings import ConnectionSettings
 from brutal_sql.flow.annotated_graph import build_annotated_graph
 from brutal_sql.flow.fetch_schema_graph import fetch_schema_graph
+from brutal_sql.flow.test_golden_count_postgres import annotated_shop
 from brutal_sql.graph import (
     Graph,
     JoinTree,
@@ -91,3 +92,12 @@ def test_shared_verb_without_role_names_raises(
         orders_to_address(graph, BILLING)
     message = str(raised.value)
     assert BILLING in message and SHIPPING in message
+
+
+def test_mirror_built_from_the_schema_is_read_by_its_own_name(
+    joins_shop_schema: ConnectionSettings,
+) -> None:
+    graph = annotated_shop(joins_shop_schema)
+    edge = TreeEdge("employee_manager_id_fkey", "employee", "managers")
+    tree = JoinTree("employee", ("employee", "managers"), (edge,), graph=graph)
+    assert skeleton_sentence(graph, tree) == "employee reports to managers."
