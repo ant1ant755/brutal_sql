@@ -5,6 +5,7 @@ from brutal_sql.sql.aggregation_builder import (
     build_aggregation_sql,
     fill_agg_slots,
 )
+from brutal_sql.sql.column_select import build_join_sql_for_columns
 from brutal_sql.sql.join_builder import (
     SqlBuildError,
     build_from_lines,
@@ -18,6 +19,7 @@ __all__ = [
     "build_aggregation_sql",
     "build_from_lines",
     "build_join_sql",
+    "build_join_sql_for_columns",
     "fill_agg_slots",
     "quote_identifier",
 ]
