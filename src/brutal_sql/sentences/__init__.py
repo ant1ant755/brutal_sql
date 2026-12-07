@@ -10,6 +10,7 @@ from brutal_sql.sentences.attributes import (
 from brutal_sql.sentences.errors import AggregationPhraseError, AttributePhraseError
 from brutal_sql.sentences.skeleton import (
     SkeletonSentenceError,
+    sentence_subjects,
     skeleton_sentence,
     tree_sentences,
 )
@@ -46,6 +47,7 @@ __all__ = [
     "phrase_join",
     "phrase_left_branch",
     "phrase_table",
+    "sentence_subjects",
     "skeleton_sentence",
     "tree_sentences",
 ]

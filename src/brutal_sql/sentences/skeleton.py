@@ -57,7 +57,12 @@ FULL_STOP = "."
 logger = logging.getLogger(__name__)
 
 
-__all__ = ["SkeletonSentenceError", "skeleton_sentence", "tree_sentences"]
+__all__ = [
+    "SkeletonSentenceError",
+    "sentence_subjects",
+    "skeleton_sentence",
+    "tree_sentences",
+]
 
 
 def skeleton_sentence(graph: Graph, tree: JoinTree) -> str:
@@ -90,9 +95,21 @@ def tree_sentences(graph: Graph, tree: JoinTree) -> list[str]:
     Raises SkeletonSentenceError as skeleton_sentence does, for any of the
     sentences.
     """
+    subjects = sentence_subjects(graph, tree)
+    return [_sentence_from(graph, tree, subject) for subject in subjects]
+
+
+def sentence_subjects(graph: Graph, tree: JoinTree) -> list[str]:
+    """Return the tables tree_sentences walks from, in the order it uses them.
+
+    An inner-only tree gives its entity tables (root first, then by name); a
+    tree with a LEFT, ANTI or SEMI edge, or an inner-only tree with no entity
+    table, gives [tree.root] (the latter logs a warning). Raises
+    SkeletonSentenceError if graph or tree has the wrong type.
+    """
     _require_graph_and_tree(graph, tree)
     if not _is_inner_only(tree):
-        return [skeleton_sentence(graph, tree)]
+        return [tree.root]
     subjects = _entity_subjects(graph, tree)
     if not subjects:
         logger.warning(
@@ -101,8 +118,8 @@ def tree_sentences(graph: Graph, tree: JoinTree) -> list[str]:
             tree.root,
             list(tree.tables),
         )
-        return [skeleton_sentence(graph, tree)]
-    return [_sentence_from(graph, tree, subject) for subject in subjects]
+        return [tree.root]
+    return subjects
 
 
 def _require_graph_and_tree(graph: object, tree: object) -> None:
