@@ -20,6 +20,10 @@ edges of each table are taken in canonical-key order (edge_id, then join
 type), so the same tree always gives the same sentence, whatever order it
 lists its edges in. The sentence ends with a full stop.
 
+A mirror table is read by its own name ("managers", not "employee"). A child
+reached by one of two foreign keys that share a verb is read with the edge's
+role name in front ("billing address"); see ``roles.py``.
+
 ``tree_sentences`` gives an inner-only tree one sentence per entity table,
 each walked from that table as its subject; see its docstring.
 """
@@ -37,8 +41,9 @@ from brutal_sql.graph import (
     TreeEdge,
     reroot_tree,
 )
+from brutal_sql.sentences.errors import SkeletonSentenceError
+from brutal_sql.sentences.roles import child_name, readable_name
 from brutal_sql.sentences.templates import (
-    SentenceTemplateError,
     phrase_join,
     phrase_left_branch,
     phrase_table,
@@ -52,8 +57,7 @@ FULL_STOP = "."
 logger = logging.getLogger(__name__)
 
 
-class SkeletonSentenceError(SentenceTemplateError):
-    """Raised when a join tree cannot be put into a sentence."""
+__all__ = ["SkeletonSentenceError", "skeleton_sentence", "tree_sentences"]
 
 
 def skeleton_sentence(graph: Graph, tree: JoinTree) -> str:
@@ -63,10 +67,12 @@ def skeleton_sentence(graph: Graph, tree: JoinTree) -> str:
     verb. Example: customer ANTI orders gives "customer not placed orders.".
     Raises SkeletonSentenceError if graph or tree has the wrong type, or an
     edge of the tree is missing from graph or has no real verb (a placeholder
-    such as "TODO").
+    such as "TODO"), or two foreign keys between the same tables share a verb
+    without distinct role names.
     """
     _require_graph_and_tree(graph, tree)
-    return _subtree_phrase(graph, tree, tree.root) + FULL_STOP
+    root_name = readable_name(tree.root)
+    return _subtree_phrase(graph, tree, tree.root, root_name) + FULL_STOP
 
 
 def tree_sentences(graph: Graph, tree: JoinTree) -> list[str]:
@@ -129,26 +135,27 @@ def _sentence_from(graph: Graph, tree: JoinTree, subject: str) -> str:
     return skeleton_sentence(graph, reroot_tree(graph, tree, subject))
 
 
-def _subtree_phrase(graph: Graph, tree: JoinTree, table: str) -> str:
-    """Return the phrase for table and every branch below it."""
+def _subtree_phrase(graph: Graph, tree: JoinTree, table: str, name: str) -> str:
+    """Return the phrase for table, read as name, and every branch below it."""
     children = _child_edges(tree, table)
     if not children:
-        return phrase_table(_readable_name(table))
-    branches = [_edge_phrase(graph, tree, edge) for edge in children]
+        return phrase_table(name)
+    branches = [_edge_phrase(graph, tree, edge, name) for edge in children]
     return BRANCH_SEPARATOR.join(branches)
 
 
-def _edge_phrase(graph: Graph, tree: JoinTree, edge: TreeEdge) -> str:
+def _edge_phrase(graph: Graph, tree: JoinTree, edge: TreeEdge, parent: str) -> str:
     """Return the phrase for one edge and the child's branches below it.
 
-    A LEFT edge names only its child table, so its verb stays next to that
-    table; the child's own branches follow as a clause about the child.
+    parent is the parent table's readable name. A LEFT edge names only its
+    child table, so its verb stays next to that table; the child's own
+    branches follow as a clause about the child.
     """
-    parent = _readable_name(edge.parent_table)
-    verb = _verb_for(graph, edge)
-    below = _subtree_phrase(graph, tree, edge.child_table)
+    graph_edge = _graph_edge_for(graph, edge)
+    verb = _real_verb(edge, graph_edge)
+    child = child_name(graph, edge, graph_edge)
+    below = _subtree_phrase(graph, tree, edge.child_table, child)
     if edge.join_type is JoinType.LEFT and _child_edges(tree, edge.child_table):
-        child = _readable_name(edge.child_table)
         return phrase_left_branch(parent, verb, child, below)
     return phrase_join(edge.join_type, parent, verb, below)
 
@@ -159,12 +166,11 @@ def _child_edges(tree: JoinTree, table: str) -> list[TreeEdge]:
     return sorted(leaving, key=lambda edge: (edge.edge_id, edge.join_type.value))
 
 
-def _verb_for(graph: Graph, tree_edge: TreeEdge) -> str:
-    """Return the verb of the graph edge walked from parent to child.
+def _real_verb(tree_edge: TreeEdge, edge: Edge) -> str:
+    """Return the verb of edge, the graph edge walked for tree_edge.
 
     Raises SkeletonSentenceError if that verb is still a placeholder.
     """
-    edge = _graph_edge_for(graph, tree_edge)
     if edge.verb_label.strip() in PLACEHOLDER_VERBS:
         raise SkeletonSentenceError(
             f"{_describe(tree_edge)} has no verb, only the placeholder "
@@ -199,8 +205,3 @@ def _describe(tree_edge: TreeEdge) -> str:
         f"edge {tree_edge.edge_id!r} "
         f"({tree_edge.parent_table} -> {tree_edge.child_table})"
     )
-
-
-def _readable_name(table: str) -> str:
-    """Return the table name as words: order_items -> "order items"."""
-    return table.replace("_", " ")
