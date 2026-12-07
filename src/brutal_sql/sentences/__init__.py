@@ -1,5 +1,12 @@
 """Sentences that describe join trees in plain words, for embedding."""
 
+from brutal_sql.sentences.attributes import (
+    AttributeVariant,
+    attribute_variants,
+    key_columns,
+    phrasable_columns,
+)
+from brutal_sql.sentences.errors import AttributePhraseError
 from brutal_sql.sentences.skeleton import (
     SkeletonSentenceError,
     skeleton_sentence,
@@ -19,6 +26,11 @@ from brutal_sql.sentences.templates import (
 )
 
 __all__ = [
+    "AttributePhraseError",
+    "AttributeVariant",
+    "attribute_variants",
+    "key_columns",
+    "phrasable_columns",
     "EDGE_TEMPLATES",
     "LEFT_BRANCH_TEMPLATE",
     "PASSIVE_SEMI_TEMPLATE",
