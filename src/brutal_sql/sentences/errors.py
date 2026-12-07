@@ -9,3 +9,7 @@ class SkeletonSentenceError(SentenceTemplateError):
 
 class AttributePhraseError(SentenceTemplateError):
     """Raised when attribute phrases cannot be added to a sentence."""
+
+
+class AggregationPhraseError(SentenceTemplateError):
+    """Raised when an aggregation shape cannot be put into a sentence."""
