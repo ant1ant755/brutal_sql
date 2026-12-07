@@ -131,17 +131,31 @@ def candidates_from_jsonl(text: str, graph: Graph) -> StoredCandidates:
     """
     if not isinstance(text, str):
         raise CandidateStoreError(f"candidate text must be a string, got {type(text)}")
-    lines = text.splitlines()
+    lines = _split_lines(text)
     if not lines:
         raise CandidateStoreError("candidate file is empty; it needs a header line")
     header = _parse_line(lines[0], 1)
     _check_header(header, graph)
+    caps = _caps_from_dict(header["caps"])
     candidates = [
         _candidate_from_dict(_parse_line(line, number), number)
         for number, line in enumerate(lines[1:], start=2)
     ]
     _check_count(candidates, header["candidate_count"])
-    return StoredCandidates(_caps_from_dict(header["caps"]), candidates)
+    return StoredCandidates(caps, candidates)
+
+
+def _split_lines(text: str) -> list[str]:
+    """Split text at "\n" only, dropping the empty piece after a final newline.
+
+    str.splitlines also breaks at U+2028, U+2029 and U+0085, which json.dumps
+    with ensure_ascii=False leaves unescaped inside a string, so a sentence or
+    SQL holding one of them would be cut in two.
+    """
+    lines = text.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    return lines
 
 
 def _candidate_to_dict(candidate: object) -> dict[str, Any]:
@@ -193,18 +207,19 @@ def _parse_line(line: str, number: int) -> dict[str, Any]:
 
 def _check_header(header: dict[str, Any], graph: Graph) -> None:
     """Check the header's version, keys, schema name and graph hash."""
+    if not isinstance(graph, Graph):
+        raise CandidateStoreError(f"not a Graph: {graph!r}")
     _check_version(header.get("format_version"))
     if set(header) != HEADER_KEYS:
         raise CandidateStoreError(
             f"header must have exactly {sorted(HEADER_KEYS)}, got {sorted(header)}"
         )
-    current_hash = graph_hash(graph)
     if header["schema_name"] != graph.schema_name:
         raise CandidateStoreError(
             f"candidates are for schema {header['schema_name']!r}, "
             f"not {graph.schema_name!r}; rebuild the candidates for this schema"
         )
-    if header["graph_hash"] != current_hash:
+    if header["graph_hash"] != graph_hash(graph):
         raise StaleCandidatesError(
             f"stale candidate file: it was built from another version of schema "
             f"{graph.schema_name!r} or its annotations; rebuild the candidates"

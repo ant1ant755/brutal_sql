@@ -69,3 +69,18 @@ def test_changed_verb_makes_joins_shop_file_stale(
     changed = build_annotated_graph(joins_shop_schema, annotations)
     with pytest.raises(StaleCandidatesError, match="stale.*rebuild"):
         load_candidates(path, changed)
+
+
+def test_freshly_built_unchanged_graph_loads_the_file(
+    joins_shop_schema: ConnectionSettings,
+    graph: Graph,
+    candidates: list[Candidate],
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "joins_shop.candidates.jsonl"
+    save_candidates(path, candidates, graph, DEFAULT_CAPS)
+    fresh_graph = annotated_shop(joins_shop_schema)
+    assert fresh_graph is not graph
+    assert load_candidates(path, fresh_graph) == StoredCandidates(
+        DEFAULT_CAPS, candidates
+    )

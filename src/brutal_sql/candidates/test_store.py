@@ -242,3 +242,30 @@ def test_unicode_sentence_round_trips(tmp_path: Path) -> None:
 def test_graph_hash_of_non_graph_raises() -> None:
     with pytest.raises(CandidateStoreError, match="not a Graph"):
         graph_hash(Graph)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("separator", [" ", " ", "\x85"])
+def test_unicode_line_separator_in_sentence_round_trips(separator: str) -> None:
+    sentence = f"Orders{separator}by date."
+    candidate = Candidate("c/v0/r:c", sentence, "SELECT 1", (), "c", "", ("a",))
+    text = candidates_to_jsonl([candidate], GRAPH, CAPS)
+    assert candidates_from_jsonl(text, GRAPH).candidates == [candidate]
+
+
+@pytest.mark.parametrize("separator", [" ", " ", "\x85"])
+def test_unicode_line_separator_in_sql_round_trips(
+    separator: str, tmp_path: Path
+) -> None:
+    sql = f'SELECT "odd{separator}name" FROM t'
+    candidate = Candidate("c/v0/r:c", "Orders.", sql, (), "c", "", ("a",))
+    path = tmp_path / "separator.jsonl"
+    save_candidates(path, [candidate, *CANDIDATES], GRAPH, CAPS)
+    stored = load_candidates(path, GRAPH)
+    assert stored.candidates == [candidate, *CANDIDATES]
+
+
+def test_blank_line_between_candidates_raises() -> None:
+    lines = TEXT.split("\n")
+    lines.insert(2, "")
+    with pytest.raises(CandidateStoreError, match="line 3 is not valid JSON"):
+        candidates_from_jsonl("\n".join(lines), GRAPH)
