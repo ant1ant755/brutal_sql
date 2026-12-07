@@ -9,9 +9,11 @@ For each join tree of 1 to max_tables tables (M1), in a stable order:
   its sentence (M3.06) and SQL template (M2.08). No attribute variants: the
   columns of an aggregation are its group columns and aggregates.
 
-Before anything is built, the M2.09 size estimate runs and the build stops
-with CandidateLimitError if it is over max_candidates. The estimate counts
-each plain tree once, not once per sentence and variant.
+Before any candidate is built, the run is counted exactly (see
+candidate_count.py: plain candidates from the graph, shapes generated tree by
+tree) and the build stops with CandidateLimitError as soon as the count is
+over max_candidates. So the result never has more than max_candidates
+candidates, and a run that fits is never refused.
 
 Ids are made from the tree's canonical key text, so they do not depend on
 the order trees are found in:
@@ -20,13 +22,9 @@ the order trees are found in:
 * aggregation: ``<tree key>/g<n>/r:<root>`` (``<tree key>/g<n>`` is the shape id)
 """
 
+from brutal_sql.candidates.candidate_count import Caps, plan_candidates
 from brutal_sql.candidates.model import Candidate, CandidateError
-from brutal_sql.flow.aggregation_shapes import (
-    NamedShape,
-    generate_aggregation_shapes,
-    tree_key_text,
-)
-from brutal_sql.flow.schema_aggregation_shapes import check_candidate_limit
+from brutal_sql.flow.aggregation_shapes import NamedShape, tree_key_text
 from brutal_sql.flow.size_estimate import MAX_CANDIDATES
 from brutal_sql.graph import (
     AggregationShape,
@@ -58,24 +56,23 @@ def build_candidates(
 ) -> list[Candidate]:
     """Return every candidate of graph: per tree, plain then aggregation ones.
 
-    graph is the annotated graph (verbs, table types, column roles). Raises
-    CandidateError if graph is not a Graph; GraphError for a max_tables that
-    is not a positive integer, a cap that is not an integer of at least 0, or
-    a bad max_candidates; CandidateLimitError, before any candidate is built,
-    when the size estimate is over max_candidates; and the sentence and SQL
-    errors (e.g. SkeletonSentenceError for an edge with a placeholder verb).
+    graph is the annotated graph (verbs, table types, column roles). Never
+    returns more than max_candidates candidates. Raises CandidateError if
+    graph is not a Graph; GraphError for a max_tables that is not a positive
+    integer, a cap that is not an integer of at least 0, or a bad
+    max_candidates; CandidateLimitError, before any candidate is built, when
+    the exact count is over max_candidates; and the sentence and SQL errors
+    (e.g. SkeletonSentenceError for an edge with a placeholder verb).
     """
     if not isinstance(graph, Graph):
         raise CandidateError(f"not a Graph: {graph!r}")
-    require_cap(max_attrs, "max_attrs")
-    trees = check_candidate_limit(
-        graph, max_tables, max_groupby, max_aggs, max_candidates
-    )
+    caps = Caps(max_tables, max_attrs, max_groupby, max_aggs, max_candidates)
     candidates = []
-    for tree in trees:
-        candidates.extend(plain_candidates(graph, tree, max_attrs))
-        shapes = generate_aggregation_shapes(graph, tree, max_groupby, max_aggs)
-        candidates.extend(aggregation_candidate(graph, named) for named in shapes)
+    for planned in plan_candidates(graph, caps):
+        candidates.extend(plain_candidates(graph, planned.tree, max_attrs))
+        candidates.extend(
+            aggregation_candidate(graph, named) for named in planned.shapes
+        )
     return candidates
 
 
@@ -83,8 +80,10 @@ def plain_candidates(graph: Graph, tree: JoinTree, max_attrs: int) -> list[Candi
     """Return the tree's plain join candidates: each subject x each variant.
 
     Subjects come in tree_sentences order, variants in attribute_variants
-    order. Raises GraphError for a bad max_attrs, and the sentence and SQL
-    errors for a tree that cannot be read or built.
+    order. max_attrs is checked here too (build_candidates checks it first),
+    so the function is safe to call on its own. Raises GraphError for a bad
+    max_attrs, and the sentence and SQL errors for a tree that cannot be read
+    or built.
     """
     require_cap(max_attrs, "max_attrs")
     tree_key = tree_key_text(tree)
