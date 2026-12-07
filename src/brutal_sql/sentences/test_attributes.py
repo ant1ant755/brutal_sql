@@ -1,5 +1,7 @@
 """Tests for attribute phrases on skeleton sentences (ANT-68), hand-built graph."""
 
+from collections.abc import Callable
+
 import pytest
 
 from brutal_sql.graph import (
@@ -224,9 +226,11 @@ def test_attribute_phrase_error_is_a_sentence_template_error() -> None:
 
 
 @pytest.mark.parametrize("columns_of", [key_columns, phrasable_columns])
-def test_column_lists_of_something_that_is_not_a_tree_raise(columns_of) -> None:
+def test_column_lists_of_something_that_is_not_a_tree_raise(
+    columns_of: Callable[[Graph, JoinTree], list[TableColumn]],
+) -> None:
     with pytest.raises(JoinTreeError):
-        columns_of(GRAPH, "tree")
+        columns_of(GRAPH, "tree")  # type: ignore[arg-type]
 
 
 def test_key_columns_skip_branch_tables() -> None:
