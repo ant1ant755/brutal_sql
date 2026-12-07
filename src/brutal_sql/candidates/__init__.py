@@ -13,6 +13,17 @@ from brutal_sql.candidates.candidate_count import (
     plan_candidates,
 )
 from brutal_sql.candidates.model import Candidate, CandidateError
+from brutal_sql.candidates.store import (
+    CANDIDATE_FORMAT_VERSION,
+    CandidateStoreError,
+    StaleCandidatesError,
+    StoredCandidates,
+    candidates_from_jsonl,
+    candidates_to_jsonl,
+    graph_hash,
+    load_candidates,
+    save_candidates,
+)
 
 __all__ = [
     "Caps",
@@ -25,4 +36,13 @@ __all__ = [
     "aggregation_output_columns",
     "build_candidates",
     "plain_candidates",
+    "CANDIDATE_FORMAT_VERSION",
+    "CandidateStoreError",
+    "StaleCandidatesError",
+    "StoredCandidates",
+    "candidates_from_jsonl",
+    "candidates_to_jsonl",
+    "graph_hash",
+    "load_candidates",
+    "save_candidates",
 ]
