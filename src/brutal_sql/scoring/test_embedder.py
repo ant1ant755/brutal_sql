@@ -141,3 +141,9 @@ def test_normalize_rows_scales_each_row_to_unit_length() -> None:
 def test_normalize_rows_rejects_bad_matrices(matrix: object) -> None:
     with pytest.raises(EmbeddingError):
         normalize_rows(matrix)  # type: ignore[arg-type]
+
+
+def test_normalize_rows_error_names_the_shape_not_the_values() -> None:
+    with pytest.raises(EmbeddingError) as raised:
+        normalize_rows(np.full(5, 7.0))
+    assert "shape=(5,)" in str(raised.value) and "7." not in str(raised.value)

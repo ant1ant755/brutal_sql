@@ -86,3 +86,46 @@ def test_cached_vector_of_another_length_is_refused() -> None:
     cache.put("fake-8", SENTENCES[0], np.array([0.6, 0.8]))
     with pytest.raises(EmbeddingError, match="different lengths"):
         embed_sentences(SENTENCES, FakeEncoder(), cache)
+
+
+def test_put_stores_a_unit_length_copy() -> None:
+    cache = EmbeddingCache()
+    cache.put("m", "orders", np.full(8, 5.0))
+    stored = cache.get("m", "orders")
+    assert stored is not None
+    assert np.isclose(np.linalg.norm(stored), 1.0, atol=1e-6)
+    assert stored.dtype == np.float32
+
+
+def test_put_rejects_a_zero_vector() -> None:
+    with pytest.raises(EmbeddingError, match="all zeros"):
+        EmbeddingCache().put("m", "orders", np.zeros(8))
+
+
+def test_put_rejects_an_infinite_vector() -> None:
+    with pytest.raises(EmbeddingError, match="NaN or infinite"):
+        EmbeddingCache().put("m", "orders", np.array([np.inf, 1.0]))
+
+
+def test_put_rejection_does_not_echo_the_vector() -> None:
+    with pytest.raises(EmbeddingError) as raised:
+        EmbeddingCache().put("m", "orders", np.ones((2, 3)))
+    assert "shape=(2, 3)" in str(raised.value)
+    assert "1." not in str(raised.value)
+
+
+def test_a_zero_vector_never_reaches_the_cache_or_the_result() -> None:
+    cache = EmbeddingCache()
+    with pytest.raises(EmbeddingError):
+        cache.put("fake-8", "orders", np.zeros(8))
+    matrix = embed_sentences(["orders"], FakeEncoder(), cache)
+    assert np.isclose(np.linalg.norm(matrix[0]), 1.0, atol=1e-6)
+
+
+def test_a_vector_not_of_unit_length_comes_back_at_unit_length() -> None:
+    cache = EmbeddingCache()
+    cache.put("fake-8", "orders", np.full(8, 5.0))
+    encoder = FakeEncoder()
+    matrix = embed_sentences(["orders"], encoder, cache)
+    assert np.allclose(matrix[0], np.full(8, 1 / np.sqrt(8)), atol=1e-6)
+    assert not encoder.calls

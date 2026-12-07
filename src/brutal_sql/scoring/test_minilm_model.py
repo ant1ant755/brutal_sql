@@ -66,3 +66,28 @@ def test_a_failing_model_raises_embedding_error() -> None:
     encoder._model = object()  # loaded "model" without an encode method
     with pytest.raises(EmbeddingError, match="failed to encode"):
         encoder.encode(["orders"])
+
+
+class BrokenModel:
+    """A loaded model whose encode always fails."""
+
+    def encode(self, sentences: list[str], convert_to_numpy: bool) -> None:
+        raise RuntimeError("encode failed")
+
+
+def test_injected_loader_is_used_and_a_failing_encode_is_wrapped() -> None:
+    loaded: list[str] = []
+
+    def load(model_name: str) -> BrokenModel:
+        loaded.append(model_name)
+        return BrokenModel()
+
+    encoder = MiniLMEncoder("fake/model", load_model=load)
+    with pytest.raises(EmbeddingError, match="fake/model failed to encode"):
+        encoder.encode(["orders"])
+    assert loaded == ["fake/model"]
+
+
+def test_minilm_encoder_rejects_a_loader_that_is_not_callable() -> None:
+    with pytest.raises(EmbeddingError, match="callable"):
+        MiniLMEncoder(load_model="not callable")  # type: ignore[arg-type]

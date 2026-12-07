@@ -47,3 +47,19 @@ def test_importing_the_minilm_encoder_does_not_import_torch() -> None:
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "False"
+
+
+def test_fake_encoder_never_imports_the_model_downloader() -> None:
+    script = SCRIPT.replace(
+        '("torch", "sentence_transformers", "transformers")', '("huggingface_hub",)'
+    )
+    assert "huggingface_hub" in script
+    result = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=child_environment(HF_HUB_OFFLINE="1"),
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "none"

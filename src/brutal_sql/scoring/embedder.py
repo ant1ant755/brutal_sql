@@ -15,6 +15,7 @@ import numpy as np
 
 from brutal_sql.scoring.embedding_cache import EmbeddingCache
 from brutal_sql.scoring.errors import EmbeddingError
+from brutal_sql.scoring.vectors import normalize_rows
 
 
 @runtime_checkable
@@ -26,23 +27,6 @@ class SentenceEncoder(Protocol):
     def encode(self, sentences: list[str]) -> np.ndarray:
         """Return a (len(sentences), dimension) array of raw vectors."""
         ...
-
-
-def normalize_rows(matrix: np.ndarray) -> np.ndarray:
-    """Return a float32 copy of a 2-D matrix with each row at unit length.
-
-    Raises EmbeddingError if matrix is not a non-empty 2-D finite array or a
-    row is all zeros (it has no direction).
-    """
-    if not isinstance(matrix, np.ndarray) or matrix.ndim != 2 or not matrix.size:
-        raise EmbeddingError(f"not a non-empty 2-D matrix: {matrix!r}")
-    if not np.all(np.isfinite(matrix)):
-        raise EmbeddingError("matrix has NaN or infinite values")
-    rows = matrix.astype(np.float64)
-    lengths = np.linalg.norm(rows, axis=1, keepdims=True)
-    if np.any(lengths == 0):
-        raise EmbeddingError("a vector is all zeros and cannot be normalized")
-    return (rows / lengths).astype(np.float32)
 
 
 def embed_sentences(
@@ -97,7 +81,7 @@ def _encode(encoder: SentenceEncoder, sentences: list[str]) -> np.ndarray:
 def _stack(vectors: list[np.ndarray]) -> np.ndarray:
     if len({vector.shape for vector in vectors}) != 1:
         raise EmbeddingError("vectors of different lengths for one model")
-    return np.stack(vectors).astype(np.float32)
+    return normalize_rows(np.stack(vectors))
 
 
 def _require_sentences(sentences: Sequence[str]) -> None:

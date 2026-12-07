@@ -11,6 +11,7 @@ import hashlib
 import numpy as np
 
 from brutal_sql.scoring.errors import EmbeddingError
+from brutal_sql.scoring.vectors import describe_array, normalize_rows
 
 
 def cache_key(model_name: str, sentence: str) -> str:
@@ -26,7 +27,7 @@ def cache_key(model_name: str, sentence: str) -> str:
 
 
 class EmbeddingCache:
-    """Unit vectors already computed, looked up by (model name, sentence)."""
+    """Unit-length vectors already computed, looked up by (model name, sentence)."""
 
     def __init__(self) -> None:
         self._vectors: dict[str, np.ndarray] = {}
@@ -46,14 +47,16 @@ class EmbeddingCache:
         return vector
 
     def put(self, model_name: str, sentence: str, vector: np.ndarray) -> None:
-        """Store a copy of a one-dimensional, finite vector (read-only).
+        """Store a read-only unit-length copy of a 1-D vector.
 
-        Raises EmbeddingError if vector is not a non-empty 1-D finite array.
+        The vector is normalized before it is stored, so every vector the
+        cache returns has unit length. Raises EmbeddingError if vector is not
+        a non-empty 1-D finite array, or is all zeros.
         """
         if not isinstance(vector, np.ndarray) or vector.ndim != 1 or not vector.size:
-            raise EmbeddingError(f"vector must be a non-empty 1-D array: {vector!r}")
-        if not np.all(np.isfinite(vector)):
-            raise EmbeddingError("vector has NaN or infinite values")
-        stored = np.array(vector, dtype=np.float32)
+            raise EmbeddingError(
+                f"vector must be a non-empty 1-D array: {describe_array(vector)}"
+            )
+        stored = normalize_rows(vector[np.newaxis, :])[0]
         stored.setflags(write=False)
         self._vectors[cache_key(model_name, sentence)] = stored
