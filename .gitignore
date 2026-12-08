@@ -233,3 +233,6 @@ screenshots/
 .DS_Store
 .claude/settings.local.json
 .mcp.json
+
+# Ask page work folder (candidates and embedding indexes)
+.brutal_sql_work/
