@@ -1,0 +1,176 @@
+"""The "Ask" page: type a question about a schema and get its SQL back.
+
+Pick a schema, its annotations file, a work folder and the caps, type a
+question and press "Ask". The first question on a schema prepares it (its
+candidates and embedding index are loaded from the work folder, or built
+and saved there), with a progress message; later questions reuse the
+prepared schema kept in the session, and the sentence model is loaded once
+per server process. The answer (see ask_results) shows the status, the top
+matches and, for the best match, its SQL and a button to run it. Errors
+name a database only by host, port and name.
+"""
+
+import logging
+from pathlib import Path
+from typing import NamedTuple
+
+import streamlit as st
+
+from brutal_sql.candidates import Caps
+from brutal_sql.db.environment import connection_settings_from_environment
+from brutal_sql.errors import ProcessingError
+from brutal_sql.flow.answer_question import Answer, answer
+from brutal_sql.flow.prepared_schema import PreparedSchema, prepare_schema
+from brutal_sql.flow.size_estimate import MAX_CANDIDATES
+from brutal_sql.scoring import (
+    DEFAULT_MIN_SCORE,
+    DEFAULT_TOP_K,
+    EmbeddingCache,
+    MiniLMEncoder,
+    SentenceEncoder,
+)
+from brutal_sql.ui.ask_results import show_answer
+
+logger = logging.getLogger(__name__)
+
+PAGE_TITLE = "Ask"
+DEFAULT_WORK_FOLDER = Path(__file__).resolve().parents[3] / ".brutal_sql_work"
+"""Where candidates and indexes are kept when no work folder is given."""
+
+CAP_INPUTS = (
+    ("max_tables", 1, 5, 3),
+    ("max_attrs", 0, 2, 1),
+    ("max_groupby", 0, 2, 1),
+    ("max_aggs", 0, 2, 1),
+)
+"""Each cap's input: name, lowest, highest and default value (kept small)."""
+
+
+class AskInputs(NamedTuple):
+    """What the page was asked: the schema, its files, caps and the question."""
+
+    schema: str
+    annotations: str
+    work_folder: str
+    caps: Caps
+    min_score: float
+    question: str
+
+
+def read_caps() -> Caps:
+    """Draw the cap inputs in an expander and return them as Caps."""
+    with st.expander("Caps (candidates built per schema)"):
+        values = [
+            int(st.number_input(name, low, high, default, key=f"ask_{name}"))
+            for name, low, high, default in CAP_INPUTS
+        ]
+    return Caps(*values, MAX_CANDIDATES)
+
+
+def read_inputs() -> tuple[AskInputs, bool]:
+    """Draw the inputs; return them (stripped) and whether "Ask" was pressed."""
+    schema = st.text_input("Schema name", key="ask_schema")
+    annotations = st.text_input("Annotations file (JSON path)", key="ask_annotations")
+    work_folder = st.text_input(
+        "Work folder (optional; default .brutal_sql_work in the project folder)",
+        key="ask_work_folder",
+    )
+    caps = read_caps()
+    min_score = st.number_input(
+        "Minimum score", 0.0, 1.0, DEFAULT_MIN_SCORE, 0.05, key="ask_min_score"
+    )
+    question = st.text_input("Question", key="ask_question")
+    go = st.button("Ask", key="ask")
+    texts = (schema, annotations, work_folder)
+    schema, annotations, work_folder = (text.strip() for text in texts)
+    inputs = AskInputs(
+        schema, annotations, work_folder, caps, float(min_score), question.strip()
+    )
+    return inputs, go
+
+
+def missing_input(inputs: AskInputs) -> str | None:
+    """Return what to ask for when a required input is blank, else None."""
+    required = (
+        (inputs.schema, "Enter a schema name."),
+        (inputs.annotations, "Enter an annotations file."),
+        (inputs.question, "Enter a question."),
+    )
+    return next((message for value, message in required if not value), None)
+
+
+@st.cache_resource(show_spinner=False)
+def load_encoder() -> SentenceEncoder:
+    """Return the sentence model, made once per server process."""
+    return MiniLMEncoder()
+
+
+def work_folder_of(text: str) -> Path:
+    """Return the folder typed in, or the default one (created if missing)."""
+    if text:
+        return Path(text)
+    DEFAULT_WORK_FOLDER.mkdir(exist_ok=True)
+    return DEFAULT_WORK_FOLDER
+
+
+def prepared_schema_for(inputs: AskInputs) -> PreparedSchema:
+    """Return the prepared schema of inputs, preparing it on first use.
+
+    The session keeps the last prepared schema, so asking again on the same
+    schema, files and caps never rebuilds or reloads it. Raises
+    ProcessingError if the schema cannot be prepared.
+    """
+    key = (inputs.schema, inputs.annotations, inputs.work_folder, inputs.caps)
+    kept = st.session_state.get("ask_prepared")
+    if kept is not None and kept[0] == key:
+        return kept[1]
+    settings = connection_settings_from_environment(inputs.schema)
+    with st.spinner(
+        f"Preparing schema {inputs.schema!r}: building its candidates and "
+        "embedding index on first use. This can take a few minutes."
+    ):
+        prepared = prepare_schema(
+            settings,
+            inputs.schema,
+            annotations_file=Path(inputs.annotations),
+            work_folder=work_folder_of(inputs.work_folder),
+            caps=inputs.caps,
+            encoder=load_encoder(),
+            cache=EmbeddingCache(),
+        )
+    st.session_state["ask_prepared"] = (key, prepared)
+    return prepared
+
+
+def ask(inputs: AskInputs) -> Answer | None:
+    """Return the answer to the question, or show the error and return None."""
+    try:
+        prepared = prepared_schema_for(inputs)
+        with st.spinner("Matching the question..."):
+            return answer(
+                prepared, inputs.question, DEFAULT_TOP_K, min_score=inputs.min_score
+            )
+    except ProcessingError as error:
+        logger.warning(
+            "Ask page could not answer on schema %r: %s", inputs.schema, error
+        )
+        st.error(str(error))
+        return None
+
+
+def render_ask_page() -> None:
+    """Render the page."""
+    st.title(PAGE_TITLE)
+    inputs, go = read_inputs()
+    if go:
+        st.session_state["ask_inputs"] = inputs
+    if "ask_inputs" not in st.session_state:
+        return
+    inputs = st.session_state["ask_inputs"]
+    message = missing_input(inputs)
+    if message is not None:
+        st.info(message)
+        return
+    result = ask(inputs)
+    if result is not None:
+        show_answer(result, inputs.schema)
