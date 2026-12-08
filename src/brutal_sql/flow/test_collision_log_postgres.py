@@ -35,6 +35,8 @@ def test_build_logs_zero_collisions_and_no_credentials(
         for r in caplog.records
     )
     messages = "\n".join(record.getMessage() for record in caplog.records)
-    assert joins_shop_schema.password not in messages, "log shows the password"
-    assert joins_shop_schema.username not in messages, "log shows the username"
+    password_logged = joins_shop_schema.password in messages
+    username_logged = joins_shop_schema.username in messages
+    assert not password_logged, "log shows the password"
+    assert not username_logged, "log shows the username"
     assert load_candidates(path, graph).candidates == candidates
