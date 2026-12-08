@@ -12,6 +12,14 @@ from brutal_sql.candidates.candidate_count import (
     plain_candidate_count,
     plan_candidates,
 )
+from brutal_sql.candidates.collisions import (
+    CandidateCheck,
+    SentenceCollision,
+    check_candidates,
+    describe_check,
+    drop_duplicate_candidates,
+    find_sentence_collisions,
+)
 from brutal_sql.candidates.model import Candidate, CandidateError
 from brutal_sql.candidates.store import (
     CANDIDATE_FORMAT_VERSION,
@@ -36,6 +44,12 @@ __all__ = [
     "aggregation_output_columns",
     "build_candidates",
     "plain_candidates",
+    "CandidateCheck",
+    "SentenceCollision",
+    "check_candidates",
+    "describe_check",
+    "drop_duplicate_candidates",
+    "find_sentence_collisions",
     "CANDIDATE_FORMAT_VERSION",
     "CandidateStoreError",
     "StaleCandidatesError",
