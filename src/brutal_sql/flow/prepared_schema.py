@@ -25,6 +25,8 @@ from brutal_sql.candidates import (
     Caps,
     StaleCandidatesError,
     build_candidates,
+    check_candidates,
+    describe_check,
     graph_hash,
     load_candidates,
     save_candidates,
@@ -158,7 +160,8 @@ def load_or_build_candidates(
     """Return the candidates saved in candidates_file, or build and save them.
 
     They are built when the file is missing or stale (built from another
-    graph or other annotations). Raises CandidateError if the file is
+    graph or other annotations), without duplicates (see
+    build_checked_candidates). Raises CandidateError if the file is
     invalid, holds other caps (it was renamed) or cannot be written, and
     GraphError if the candidates cannot be built.
     """
@@ -170,10 +173,23 @@ def load_or_build_candidates(
         else:
             _require_caps(stored.caps, caps, candidates_file)
             return stored.candidates
-    candidates = build_candidates(graph, *caps)
+    candidates = build_checked_candidates(graph, caps)
     save_candidates(candidates_file, candidates, graph, caps)
     logger.info("Saved %d candidates to %s", len(candidates), candidates_file)
     return candidates
+
+
+def build_checked_candidates(graph: Graph, caps: Caps) -> list[Candidate]:
+    """Build the candidates of graph, drop duplicates and log any collisions.
+
+    Logs the counts (candidates, duplicates dropped, sentence collisions) at
+    info, or as a warning with the first few collisions when there are any.
+    Raises GraphError (CandidateError) if the candidates cannot be built.
+    """
+    check = check_candidates(build_candidates(graph, *caps))
+    level = logging.WARNING if check.collision_count else logging.INFO
+    logger.log(level, "Candidate build: %s", describe_check(check))
+    return check.candidates
 
 
 def _require_caps(stored: Caps, caps: Caps, candidates_file: Path) -> None:
