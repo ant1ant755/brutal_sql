@@ -11,3 +11,7 @@ class EmbeddingIndexError(EmbeddingError):
 
 class StaleIndexError(EmbeddingIndexError):
     """Raised when an index was built from another version of its candidates file."""
+
+
+class RetrievalError(EmbeddingError):
+    """Raised when a question cannot be matched against a schema's candidates."""
