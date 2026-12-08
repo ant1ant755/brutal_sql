@@ -167,7 +167,11 @@ def show_rows(result: Rows | None) -> None:
 
 
 def query_rows(schema: str, sql: str) -> Rows | None:
-    """Run sql on the schema's database; on failure show a masked error."""
+    """Run sql in a read-only transaction; on failure show a masked error.
+
+    The transaction is read only, so SQL that writes is refused by the
+    database, and it is rolled back when the connection closes.
+    """
     try:
         settings = connection_settings_from_environment(schema)
     except ProcessingError as error:
@@ -177,6 +181,7 @@ def query_rows(schema: str, sql: str) -> Rows | None:
     engine = create_engine(settings.to_sqlalchemy_url())
     try:
         with engine.connect() as connection:
+            connection.execute(text("SET TRANSACTION READ ONLY"))
             result = connection.execute(text(sql))
             return list(result.keys()), [tuple(row) for row in result]
     except SQLAlchemyError as error:

@@ -17,6 +17,7 @@ from typing import NamedTuple
 import streamlit as st
 
 from brutal_sql.candidates import Caps
+from brutal_sql.db.connection_settings import ConnectionSettings
 from brutal_sql.db.environment import connection_settings_from_environment
 from brutal_sql.errors import ProcessingError
 from brutal_sql.flow.answer_question import Answer, answer
@@ -118,25 +119,53 @@ def load_encoder() -> SentenceEncoder:
 
 
 def work_folder_of(text: str) -> Path:
-    """Return the folder typed in, or the default one (created if missing)."""
+    """Return the folder typed in, or the default one (created if missing).
+
+    Raises ProcessingError if the default folder cannot be created (e.g. a
+    file has its name, or there is no permission).
+    """
     if text:
         return Path(text)
-    DEFAULT_WORK_FOLDER.mkdir(exist_ok=True)
+    try:
+        DEFAULT_WORK_FOLDER.mkdir(exist_ok=True)
+    except OSError as error:
+        raise ProcessingError(
+            f"cannot create work folder {DEFAULT_WORK_FOLDER}: {error.strerror}"
+        ) from error
     return DEFAULT_WORK_FOLDER
+
+
+def cache_key(inputs: AskInputs, settings: ConnectionSettings) -> tuple:
+    """Return what a kept prepared schema must match to be reused.
+
+    It covers the database (host:port/database only, never credentials),
+    the schema, the annotations file and when it last changed, the work
+    folder and the caps.
+    """
+    annotations = Path(inputs.annotations)
+    changed = annotations.stat().st_mtime_ns if annotations.is_file() else None
+    return (
+        settings.describe_database(),
+        inputs.schema,
+        inputs.annotations,
+        changed,
+        inputs.work_folder,
+        inputs.caps,
+    )
 
 
 def prepared_schema_for(inputs: AskInputs) -> PreparedSchema:
     """Return the prepared schema of inputs, preparing it on first use.
 
     The session keeps the last prepared schema, so asking again on the same
-    schema, files and caps never rebuilds or reloads it. Raises
-    ProcessingError if the schema cannot be prepared.
+    database, schema, files and caps (see cache_key) never rebuilds or
+    reloads it. Raises ProcessingError if the schema cannot be prepared.
     """
-    key = (inputs.schema, inputs.annotations, inputs.work_folder, inputs.caps)
+    settings = connection_settings_from_environment(inputs.schema)
+    key = cache_key(inputs, settings)
     kept = st.session_state.get("ask_prepared")
     if kept is not None and kept[0] == key:
         return kept[1]
-    settings = connection_settings_from_environment(inputs.schema)
     with st.spinner(
         f"Preparing schema {inputs.schema!r}: building its candidates and "
         "embedding index on first use. This can take a few minutes."
