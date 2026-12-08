@@ -149,9 +149,7 @@ def run_controls(graph: Graph, schema: str, shapes: list[NamedShape]) -> None:
         build_aggregation_sql(graph, shape),
         {slot.slot_id: function for slot in shape.agg_slots},
     )
-    show_rows(
-        query_rows(schema, f"SELECT * FROM ({sql}) AS q ORDER BY 1 LIMIT {ROW_LIMIT}")
-    )
+    show_rows(query_rows(schema, sql))
 
 
 def show_rows(result: Rows | None) -> None:
@@ -166,11 +164,20 @@ def show_rows(result: Rows | None) -> None:
     st.dataframe([dict(zip(names, row)) for row in rows])
 
 
-def query_rows(schema: str, sql: str) -> Rows | None:
-    """Run sql in a read-only transaction; on failure show a masked error.
+FIRST_ROWS = "SELECT * FROM ({sql}) AS q ORDER BY 1 LIMIT :row_limit"
+"""How query_rows wraps one SELECT; the bound limit forces one statement."""
 
-    The transaction is read only, so SQL that writes is refused by the
-    database, and it is rolled back when the connection closes.
+
+def query_rows(schema: str, sql: str) -> Rows | None:
+    """Return the first ROW_LIMIT rows of one SELECT; on failure show an error.
+
+    sql is wrapped as FIRST_ROWS and run with the limit as a bound
+    parameter, so psycopg uses the extended query protocol and Postgres runs
+    exactly one statement: a string holding several (e.g. "...; COMMIT;
+    INSERT ...") is refused before any of it runs. As a second guard it runs
+    in a read-only transaction, which is rolled back when the connection
+    closes. Errors are masked and name the database only by host, port and
+    name.
     """
     try:
         settings = connection_settings_from_environment(schema)
@@ -182,7 +189,8 @@ def query_rows(schema: str, sql: str) -> Rows | None:
     try:
         with engine.connect() as connection:
             connection.execute(text("SET TRANSACTION READ ONLY"))
-            result = connection.execute(text(sql))
+            wrapped = text(FIRST_ROWS.format(sql=sql))
+            result = connection.execute(wrapped, {"row_limit": ROW_LIMIT})
             return list(result.keys()), [tuple(row) for row in result]
     except SQLAlchemyError as error:
         message = mask_credentials(str(error), settings)

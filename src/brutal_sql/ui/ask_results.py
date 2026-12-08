@@ -12,9 +12,8 @@ import streamlit as st
 from brutal_sql.candidates import Candidate
 from brutal_sql.flow.answer_question import ANSWERED, Answer
 from brutal_sql.scoring import Match
-from brutal_sql.ui.aggregation_section import query_rows, show_rows
+from brutal_sql.ui.aggregation_section import ROW_LIMIT, query_rows, show_rows
 
-ROW_LIMIT = 20
 NEEDS_RUNTIME_OPERATORS = "needs runtime operators (M5)"
 
 
@@ -70,5 +69,4 @@ def show_best_match(candidate: Candidate, schema: str) -> None:
         )
         return
     if st.button(f"Run best match (first {ROW_LIMIT} rows)", key="ask_run"):
-        sql = f"SELECT * FROM ({candidate.sql_template}) AS q LIMIT {ROW_LIMIT}"
-        show_rows(query_rows(schema, sql))
+        show_rows(query_rows(schema, candidate.sql_template))
