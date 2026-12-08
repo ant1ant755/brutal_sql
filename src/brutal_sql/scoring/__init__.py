@@ -21,6 +21,11 @@ from brutal_sql.scoring.retrieve import (
     check_question,
     retrieve,
 )
+from brutal_sql.scoring.threshold import (
+    DEFAULT_MIN_SCORE,
+    check_min_score,
+    meets_min_score,
+)
 
 __all__ = [
     "SentenceEncoder",
@@ -43,4 +48,7 @@ __all__ = [
     "Match",
     "check_question",
     "retrieve",
+    "DEFAULT_MIN_SCORE",
+    "check_min_score",
+    "meets_min_score",
 ]
