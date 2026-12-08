@@ -254,3 +254,7 @@ def test_work_folder_of_creates_only_the_default(
     missing = tmp_path / "custom"
     assert ask_page.work_folder_of(str(missing)) == missing
     assert not missing.exists()
+
+
+def test_minimum_score_is_shown_with_two_decimals() -> None:
+    assert open_page().number_input(key="ask_min_score").format == "%.2f"

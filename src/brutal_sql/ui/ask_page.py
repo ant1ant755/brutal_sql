@@ -67,6 +67,20 @@ def read_caps() -> Caps:
     return Caps(*values, MAX_CANDIDATES)
 
 
+def read_min_score() -> float:
+    """Draw the minimum score input (0 to 1, two decimals) and return it."""
+    min_score = st.number_input(
+        "Minimum score",
+        0.0,
+        1.0,
+        DEFAULT_MIN_SCORE,
+        0.05,
+        format="%.2f",
+        key="ask_min_score",
+    )
+    return float(min_score)
+
+
 def read_inputs() -> tuple[AskInputs, bool]:
     """Draw the inputs; return them (stripped) and whether "Ask" was pressed."""
     schema = st.text_input("Schema name", key="ask_schema")
@@ -76,9 +90,7 @@ def read_inputs() -> tuple[AskInputs, bool]:
         key="ask_work_folder",
     )
     caps = read_caps()
-    min_score = st.number_input(
-        "Minimum score", 0.0, 1.0, DEFAULT_MIN_SCORE, 0.05, key="ask_min_score"
-    )
+    min_score = read_min_score()
     question = st.text_input("Question", key="ask_question")
     go = st.button("Ask", key="ask")
     texts = (schema, annotations, work_folder)
