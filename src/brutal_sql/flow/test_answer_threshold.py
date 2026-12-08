@@ -6,6 +6,7 @@ the boundary is read from a real run (the best score of a question) instead
 of being written down.
 """
 
+import inspect
 import logging
 import math
 from pathlib import Path
@@ -66,6 +67,13 @@ def test_best_score_above_the_default_min_score_is_answered() -> None:
 
 def test_min_score_zero_always_answers() -> None:
     assert answer(PREPARED, UNRELATED, min_score=0).status == ANSWERED
+
+
+@pytest.mark.parametrize("function", [answer, answer_question])
+def test_min_score_defaults_to_default_min_score(function: object) -> None:
+    parameter = inspect.signature(function).parameters["min_score"]  # type: ignore
+    assert parameter.default == DEFAULT_MIN_SCORE
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
 
 
 def test_no_matches_have_no_best_score() -> None:
