@@ -20,6 +20,7 @@ apply. The same candidates always give the same text.
 
 import hashlib
 import json
+import os
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -96,12 +97,15 @@ def save_candidates(
 ) -> None:
     """Write candidates_to_jsonl output to path as UTF-8 text.
 
-    Raises CandidateStoreError for bad input (see candidates_to_jsonl) or if
-    the file cannot be written.
+    The text goes to path.tmp first and is then renamed over path, so a crash
+    never leaves a half-written file. Raises CandidateStoreError for bad
+    input (see candidates_to_jsonl) or if the file cannot be written.
     """
     text = candidates_to_jsonl(candidates, graph, caps)
+    temporary = Path(path).with_name(Path(path).name + ".tmp")
     try:
-        Path(path).write_text(text, encoding="utf-8")
+        temporary.write_text(text, encoding="utf-8")
+        os.replace(temporary, path)
     except OSError as error:
         raise CandidateStoreError(f"cannot write candidates to {path}") from error
 
