@@ -16,8 +16,28 @@ from brutal_sql.scoring import (
     load_index,
     vectors_path,
 )
+from brutal_sql.scoring.index_store import sha256_of
 from brutal_sql.scoring.test_embedder import FakeEncoder
 from brutal_sql.scoring.test_index import GRAPH, built, edit_sidecar, save
+
+
+class PicklePayload:
+    """Unpickling it would write a marker file, so a test can see code ran."""
+
+    def __init__(self, marker: Path) -> None:
+        self.marker = marker
+
+    def __reduce__(self) -> tuple:
+        return (Path.write_text, (self.marker, "ran"))
+
+
+def rewrite_vectors(
+    index_file: Path, matrix: np.ndarray, allow_pickle: bool = False
+) -> None:
+    """Replace the .npy and record its new hash, to reach the checks after it."""
+    np.save(vectors_path(index_file), matrix, allow_pickle=allow_pickle)
+    data = vectors_path(index_file).read_bytes()
+    edit_sidecar(index_file, vectors_sha256=sha256_of(data))
 
 
 def test_build_refuses_an_index_file_not_ending_in_json(tmp_path: Path) -> None:
@@ -64,26 +84,26 @@ def test_build_refuses_a_path_that_is_not_a_path(tmp_path: Path) -> None:
 def test_load_refuses_a_missing_index_or_vectors_file(tmp_path: Path) -> None:
     candidates_file, index_file = built(tmp_path)
     with pytest.raises(EmbeddingIndexError, match="cannot read index"):
-        load_index(tmp_path / "none.json", candidates_file)
+        load_index(tmp_path / "none.json", candidates_file, FakeEncoder())
     vectors_path(index_file).unlink()
     with pytest.raises(EmbeddingIndexError, match="cannot read vectors"):
-        load_index(index_file, candidates_file)
+        load_index(index_file, candidates_file, FakeEncoder())
 
 
 def test_load_refuses_a_missing_candidates_file(tmp_path: Path) -> None:
     _, index_file = built(tmp_path)
     with pytest.raises(EmbeddingIndexError, match="cannot read"):
-        load_index(index_file, tmp_path / "none.jsonl")
+        load_index(index_file, tmp_path / "none.jsonl", FakeEncoder())
 
 
 def test_load_refuses_a_sidecar_that_is_not_a_json_object(tmp_path: Path) -> None:
     candidates_file, index_file = built(tmp_path)
     index_file.write_text("[1, 2]")
     with pytest.raises(EmbeddingIndexError, match="JSON object"):
-        load_index(index_file, candidates_file)
+        load_index(index_file, candidates_file, FakeEncoder())
     index_file.write_text("{not json")
     with pytest.raises(EmbeddingIndexError, match="not valid JSON"):
-        load_index(index_file, candidates_file)
+        load_index(index_file, candidates_file, FakeEncoder())
 
 
 @pytest.mark.parametrize(
@@ -106,14 +126,14 @@ def test_load_refuses_a_bad_sidecar(
     candidates_file, index_file = built(tmp_path)
     edit_sidecar(index_file, **changes)
     with pytest.raises(EmbeddingIndexError, match=message):
-        load_index(index_file, candidates_file)
+        load_index(index_file, candidates_file, FakeEncoder())
 
 
 def test_load_refuses_a_sidecar_with_another_candidates_hash(tmp_path: Path) -> None:
     candidates_file, index_file = built(tmp_path)
     edit_sidecar(index_file, candidates_sha256="sha256:0")
     with pytest.raises(StaleIndexError):
-        load_index(index_file, candidates_file)
+        load_index(index_file, candidates_file, FakeEncoder())
 
 
 def test_load_refuses_ids_that_do_not_match_the_rows(tmp_path: Path) -> None:
@@ -121,7 +141,7 @@ def test_load_refuses_ids_that_do_not_match_the_rows(tmp_path: Path) -> None:
     ids = json.loads(index_file.read_text())["candidate_ids"]
     edit_sidecar(index_file, candidate_ids=ids[:-1])
     with pytest.raises(EmbeddingIndexError, match="one row per candidate id"):
-        load_index(index_file, candidates_file)
+        load_index(index_file, candidates_file, FakeEncoder())
 
 
 @pytest.mark.parametrize(
@@ -134,22 +154,43 @@ def test_load_refuses_a_zero_or_non_finite_row(
     candidates_file, index_file = built(tmp_path)
     matrix = np.load(vectors_path(index_file))
     matrix[1] = row
-    np.save(vectors_path(index_file), matrix)
+    rewrite_vectors(index_file, matrix)
     with pytest.raises(EmbeddingIndexError, match=message):
-        load_index(index_file, candidates_file)
+        load_index(index_file, candidates_file, FakeEncoder())
 
 
 def test_load_refuses_vectors_that_are_not_float32(tmp_path: Path) -> None:
     candidates_file, index_file = built(tmp_path)
     matrix = np.load(vectors_path(index_file)).astype(np.float64)
-    np.save(vectors_path(index_file), matrix)
+    rewrite_vectors(index_file, matrix)
     with pytest.raises(EmbeddingIndexError, match="float32"):
-        load_index(index_file, candidates_file)
+        load_index(index_file, candidates_file, FakeEncoder())
 
 
 def test_load_never_unpickles_the_vectors_file(tmp_path: Path) -> None:
     candidates_file, index_file = built(tmp_path)
-    objects = np.array([{"a": 1}, None], dtype=object)
-    np.save(vectors_path(index_file), objects, allow_pickle=True)
+    marker = tmp_path / "unpickled.txt"
+    objects = np.array([PicklePayload(marker), None], dtype=object)
+    rewrite_vectors(index_file, objects, allow_pickle=True)
     with pytest.raises(EmbeddingIndexError, match="cannot read vectors"):
-        load_index(index_file, candidates_file)
+        load_index(index_file, candidates_file, FakeEncoder())
+    assert not marker.exists(), "loading the index ran pickled code"
+
+
+def test_load_refuses_vectors_from_another_build(tmp_path: Path) -> None:
+    candidates_file, index_file = built(tmp_path)
+    matrix = np.load(vectors_path(index_file))
+    np.save(vectors_path(index_file), matrix[::-1].copy())
+    with pytest.raises(EmbeddingIndexError, match="do not belong to this index"):
+        load_index(index_file, candidates_file, FakeEncoder())
+
+
+def test_load_refuses_an_index_file_not_ending_in_json(tmp_path: Path) -> None:
+    candidates_file, index_file = built(tmp_path)
+    with pytest.raises(EmbeddingIndexError, match=r"\.json"):
+        load_index(vectors_path(index_file), candidates_file, FakeEncoder())
+
+
+def test_build_leaves_no_temporary_files(tmp_path: Path) -> None:
+    built(tmp_path)
+    assert not list(tmp_path.glob("*.tmp"))

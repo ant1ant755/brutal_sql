@@ -65,3 +65,15 @@ def test_rejects_rows_that_cannot_be_normalized(
 def test_cache_still_rejects_a_zero_vector() -> None:
     with pytest.raises(EmbeddingError, match="all zeros"):
         EmbeddingCache().put("fake", "orders", np.zeros(4, dtype=np.float32))
+
+
+def test_tiny_values_give_a_unit_norm_with_no_relative_tolerance() -> None:
+    unit = normalize_rows(np.array([[1e-160, 1e-160], [3e-160, 4e-160]]))
+    np.testing.assert_allclose(norms(unit), 1.0, rtol=0, atol=1e-6)
+    np.testing.assert_allclose(unit[1], [0.6, 0.8], rtol=0, atol=1e-6)
+
+
+@pytest.mark.parametrize("value", [1e-162, 1e-170, 5e-324])
+def test_tiny_non_zero_values_are_not_mistaken_for_zeros(value: float) -> None:
+    unit = normalize_rows(np.array([[value, 0.0]]))
+    np.testing.assert_allclose(unit, [[1.0, 0.0]], rtol=0, atol=1e-6)

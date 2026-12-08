@@ -10,10 +10,10 @@ The index remembers the SHA-256 of the whole candidates file it was built
 from. load_index refuses (StaleIndexError) an index whose candidates file
 has changed since: rebuilt with another graph, other annotations or other
 caps. Rebuilding the same candidates gives the same bytes, so the index
-stays valid. See index_store for the file format.
+stays valid. Loading also needs the encoder that will embed the question,
+and refuses an index built with another model. See index_store for the file format.
 """
 
-import hashlib
 from pathlib import Path
 from typing import NamedTuple
 
@@ -33,6 +33,7 @@ from brutal_sql.scoring.index_store import (
     INDEX_FORMAT_VERSION,
     read_sidecar,
     read_vectors,
+    sha256_of,
     vectors_path,
     write_index_files,
 )
@@ -77,7 +78,7 @@ def build_index(
     sidecar = {
         "format_version": INDEX_FORMAT_VERSION,
         "model_name": encoder.model_name,
-        "candidates_sha256": _sha256(data),
+        "candidates_sha256": sha256_of(data),
         "graph_hash": graph_hash(graph),
         "dimension": int(vectors.shape[1]),
         "candidate_ids": [candidate.candidate_id for candidate in stored.candidates],
@@ -87,27 +88,28 @@ def build_index(
 
 
 def load_index(
-    index_file: Path, candidates_file: Path, model_name: str | None = None
+    index_file: Path, candidates_file: Path, encoder: SentenceEncoder
 ) -> EmbeddingIndex:
-    """Read an index written by build_index and check it against its candidates.
+    """Read an index written by build_index, checked against its candidates.
 
+    encoder is the encoder that will embed the question; it must be the
+    model the index was built with, or the scores would not be comparable.
     Raises StaleIndexError if candidates_file is not byte-for-byte the file
     the index was built from (rebuild the index), and EmbeddingIndexError if
-    a file cannot be read or is not a valid index, or model_name is given and
-    differs from the index's model.
+    encoder is not a SentenceEncoder or is another model, or a file cannot
+    be read or is not a valid index.
     """
     sidecar = read_sidecar(index_file)
-    if _sha256(_read_bytes(candidates_file)) != sidecar["candidates_sha256"]:
+    if sha256_of(_read_bytes(candidates_file)) != sidecar["candidates_sha256"]:
         raise StaleIndexError(
             f"stale index {index_file}: {candidates_file} changed since the index "
             "was built; rebuild the index"
         )
-    if model_name is not None and model_name != sidecar["model_name"]:
-        raise EmbeddingIndexError(
-            f"index was built with {sidecar['model_name']!r}, not {model_name!r}"
-        )
+    _require_same_model(encoder, sidecar["model_name"])
     ids = tuple(sidecar["candidate_ids"])
-    vectors = read_vectors(index_file, len(ids), sidecar["dimension"])
+    vectors = read_vectors(
+        index_file, len(ids), sidecar["dimension"], sidecar["vectors_sha256"]
+    )
     return EmbeddingIndex(
         ids,
         vectors,
@@ -115,6 +117,17 @@ def load_index(
         sidecar["candidates_sha256"],
         sidecar["graph_hash"],
     )
+
+
+def _require_same_model(encoder: SentenceEncoder, model_name: str) -> None:
+    """Raise EmbeddingIndexError unless encoder is the index's model."""
+    if not isinstance(encoder, SentenceEncoder):
+        raise EmbeddingIndexError(f"not a SentenceEncoder: {encoder!r}")
+    if encoder.model_name != model_name:
+        raise EmbeddingIndexError(
+            f"index was built with {model_name!r}, not {encoder.model_name!r}; "
+            "load it with the same model or rebuild the index"
+        )
 
 
 def _read_bytes(path: Path) -> bytes:
@@ -135,7 +148,3 @@ def _parse_candidates(data: bytes, path: Path, graph: Graph) -> StoredCandidates
         raise EmbeddingIndexError(f"{path} is not UTF-8 text") from error
     except CandidateError as error:
         raise EmbeddingIndexError(f"cannot index {path}: {error}") from error
-
-
-def _sha256(data: bytes) -> str:
-    return "sha256:" + hashlib.sha256(data).hexdigest()

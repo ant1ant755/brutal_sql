@@ -37,7 +37,11 @@ def _scale_by_largest_value(rows: np.ndarray) -> np.ndarray:
 
 
 def _require_unit_rows(unit: np.ndarray) -> None:
-    """Raise EmbeddingError if a normalized row is not finite or is all zeros."""
+    """Raise EmbeddingError if a normalized row is not finite or is all zeros.
+
+    Defensive: after scaling, every row has an entry of 1, so this cannot
+    happen today; it guards the float32 cast against a future change.
+    """
     if not np.all(np.isfinite(unit)):
         raise EmbeddingError("a vector has NaN or infinite values after normalizing")
     if np.any(np.all(unit == 0, axis=1)):

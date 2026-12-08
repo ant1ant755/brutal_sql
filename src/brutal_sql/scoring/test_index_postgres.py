@@ -58,7 +58,7 @@ def test_joins_shop_index_has_one_vector_per_candidate_in_id_order(
     index_file = build_index(
         candidates_file, graph, encoder, tmp_path / "joins_shop.index.json"
     )
-    index = load_index(index_file, candidates_file, model_name="fake-8")
+    index = load_index(index_file, candidates_file, FakeEncoder())
     stored = load_candidates(candidates_file, graph).candidates
     assert index.candidate_ids == tuple(c.candidate_id for c in stored)
     assert index.vectors.shape == (len(stored), 8)
@@ -93,4 +93,4 @@ def test_joins_shop_index_is_stale_after_candidates_rebuilt(
     changed = build_annotated_graph(joins_shop_schema, annotations)
     saved(tmp_path, build_candidates(changed, *DEFAULT_CAPS), changed)
     with pytest.raises(StaleIndexError, match="rebuild the index"):
-        load_index(index_file, candidates_file)
+        load_index(index_file, candidates_file, FakeEncoder())
