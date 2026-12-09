@@ -3,6 +3,7 @@
 from collections import deque
 from collections.abc import Sequence
 
+from brutal_sql.graph.derived_node import require_derived_source
 from brutal_sql.graph.entity import Edge, EdgeType, EntityNode, require_text
 from brutal_sql.graph.errors import DuplicateNodeError, GraphError, NodeNotFoundError
 from brutal_sql.graph.foreign_key_edges import (
@@ -38,6 +39,7 @@ class Graph:
         for node in nodes:
             self._check_edge_targets(node)
             self._check_mirror_source(node)
+            require_derived_source(self, node)
 
     @property
     def nodes(self) -> list[EntityNode]:
@@ -87,6 +89,7 @@ class Graph:
         self._require_new_node(node)
         self._check_edge_targets(node)
         self._check_mirror_source(node)
+        require_derived_source(self, node)
         self._nodes[node.name] = node
 
     def get_node(self, table_name: str) -> EntityNode:

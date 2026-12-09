@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from brutal_sql.graph.derived_source import DerivedSource
 from brutal_sql.graph.errors import (
     AttributeNotFoundError,
     DuplicateEdgeError,
@@ -140,6 +141,8 @@ class EntityNode:
     table; it says how to rebuild the mirror from the physical table.
     table_type is None until the ontology annotations give the table a type.
     primary_key names the primary key columns, in key order; () when unknown.
+    derived_from is set on a derived node, a graph-only summary of one table
+    grouped by one of its foreign keys (see derived_node.py).
     """
 
     name: str
@@ -148,11 +151,13 @@ class EntityNode:
     mirror_of: MirrorSource | None = None
     table_type: TableType | None = None
     primary_key: tuple[str, ...] = ()
+    derived_from: DerivedSource | None = None
 
     def __post_init__(self) -> None:
         require_text(self.name, "name")
         self._check_attributes()
         self._check_mirror_of()
+        self._check_derived_from()
         self._check_primary_key()
         if self.table_type is not None and not isinstance(self.table_type, TableType):
             raise GraphError(f"table_type must be a TableType, got {self.table_type!r}")
@@ -199,6 +204,27 @@ class EntityNode:
             raise GraphError(
                 f"mirror {self.name!r} column mapping does not match its attributes"
             )
+
+    def _check_derived_from(self) -> None:
+        """Require derived_from to be None or a DerivedSource matching the node."""
+        if self.derived_from is None:
+            return
+        if not isinstance(self.derived_from, DerivedSource):
+            raise GraphError(
+                f"derived_from must be a DerivedSource, got {self.derived_from!r}"
+            )
+        if self.mirror_of is not None:
+            raise GraphError(f"node {self.name!r} cannot be both mirror and derived")
+        names = [attribute.name for attribute in self.attributes]
+        if names != self.derived_from.column_names:
+            raise GraphError(
+                f"derived node {self.name!r} attributes do not match its definition"
+            )
+
+    @property
+    def is_derived(self) -> bool:
+        """True for a graph-only derived node (a keyed summary of one table)."""
+        return self.derived_from is not None
 
     @property
     def is_mirror(self) -> bool:

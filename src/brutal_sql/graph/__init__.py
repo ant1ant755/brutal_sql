@@ -26,6 +26,8 @@ from brutal_sql.graph.count_items import (
     count_item_sets,
     count_items,
 )
+from brutal_sql.graph.derived_node import build_derived_node, require_derived_source
+from brutal_sql.graph.derived_source import DerivedSource
 from brutal_sql.graph.entity import (
     ColumnRole,
     Edge,
@@ -98,6 +100,9 @@ __all__ = [
     "aggregate_item_sets",
     "count_item_sets",
     "count_items",
+    "DerivedSource",
+    "build_derived_node",
+    "require_derived_source",
     "fan_out_safe_item_sets",
     "referenced_table",
     "repeated_tables",
