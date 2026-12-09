@@ -109,3 +109,24 @@ def test_definition_survives_json_unchanged() -> None:
     assert node.derived_from == DerivedSource(
         "orders", "customer_id", None, ("total_amount", "discount")
     )
+
+
+def test_derived_column_with_an_edited_role_is_rejected_on_load() -> None:
+    data = derived_dict()
+    find_node(data, "orders_by_customer")["attributes"][1]["role"] = "category"
+    with pytest.raises(GraphError, match="needs role 'measure'"):
+        graph_from_dict(data)
+
+
+def test_derived_key_with_an_edited_role_is_rejected_on_load() -> None:
+    data = derived_dict()
+    find_node(data, "orders_by_customer")["attributes"][0]["role"] = None
+    with pytest.raises(GraphError, match="needs role 'key'"):
+        graph_from_dict(data)
+
+
+def test_derived_node_with_an_edited_primary_key_is_rejected_on_load() -> None:
+    data = derived_dict()
+    find_node(data, "orders_by_customer")["primary_key"] = []
+    with pytest.raises(GraphError, match="primary key must be"):
+        graph_from_dict(data)

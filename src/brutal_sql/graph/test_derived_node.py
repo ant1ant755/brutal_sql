@@ -22,6 +22,7 @@ KEY, MEASURE, CATEGORY, DATE = (
     ColumnRole.CATEGORY,
     ColumnRole.DATE,
 )
+LINE_KEY = ("order_id", "line_no")
 
 
 def attributes(*columns: tuple[str, ColumnRole]) -> list[EntityAttribute]:
@@ -30,39 +31,35 @@ def attributes(*columns: tuple[str, ColumnRole]) -> list[EntityAttribute]:
     ]
 
 
-def shop_graph() -> Graph:
-    """customer <- orders (customer_id), orders <- shipments on two columns."""
-    customer = EntityNode(
-        "customer",
-        attributes(("id", KEY), ("country", CATEGORY)),
-        primary_key=("id",),
-    )
-    orders = EntityNode(
-        "orders",
-        attributes(
+def table(name: str, primary_key: tuple[str, ...], *columns: tuple) -> EntityNode:
+    return EntityNode(name, attributes(*columns), primary_key=primary_key)
+
+
+def shop_tables() -> list[EntityNode]:
+    """customer, orders (with two measures), lines (two-column key), shipments."""
+    return [
+        table("customer", ("id",), ("id", KEY), ("country", CATEGORY)),
+        table(
+            "orders",
+            ("id",),
             ("id", KEY),
             ("customer_id", KEY),
             ("ordered_at", DATE),
             ("total_amount", MEASURE),
             ("discount", MEASURE),
         ),
-        primary_key=("id",),
-    )
-    lines = EntityNode(
-        "lines",
-        attributes(("order_id", KEY), ("line_no", KEY), ("qty", MEASURE)),
-        primary_key=("order_id", "line_no"),
-    )
-    shipments = EntityNode(
-        "shipments",
-        attributes(("id", KEY), ("order_id", KEY), ("line_no", KEY)),
-        primary_key=("id",),
-    )
-    graph = Graph("shop", [customer, orders, lines, shipments])
+        table("lines", LINE_KEY, ("order_id", KEY), ("line_no", KEY), ("qty", MEASURE)),
+        table("shipments", ("id",), ("id", KEY), ("order_id", KEY), ("line_no", KEY)),
+    ]
+
+
+def shop_graph() -> Graph:
+    """customer <- orders (customer_id) <- lines, lines <- shipments on two columns."""
+    graph = Graph("shop", shop_tables())
     graph.add_foreign_key("orders", "customer_id", "customer", "id", "by", "places")
     graph.add_foreign_key("lines", "order_id", "orders", "id", "of", "has")
     graph.add_composite_foreign_key(
-        "shipments", ["order_id", "line_no"], "lines", ["order_id", "line_no"], "s", "t"
+        "shipments", list(LINE_KEY), "lines", list(LINE_KEY), "ships", "shipped by"
     )
     return graph
 
@@ -177,6 +174,7 @@ def test_graph_rejects_a_derived_node_whose_count_is_not_the_primary_key() -> No
         "orders_by_customer",
         attributes(("customer_id", KEY), ("count_orders", MEASURE)),
         derived_from=definition,
+        primary_key=("customer_id",),
     )
     with pytest.raises(GraphError, match="not its one-column primary key"):
         shop_graph().add_node(node)
@@ -190,6 +188,7 @@ def test_graph_rejects_a_derived_node_built_on_a_derived_node() -> None:
         definition.name,
         attributes(("customer_id", KEY), ("count_orders_by_customer", MEASURE)),
         derived_from=definition,
+        primary_key=("customer_id",),
     )
     with pytest.raises(GraphError, match="one level only"):
         Graph("shop", [*graph.nodes, node])
@@ -223,4 +222,42 @@ def test_entity_rejects_a_node_that_is_both_mirror_and_derived() -> None:
             attributes(("customer_id", KEY), ("count_orders", MEASURE)),
             mirror_of=mirror,
             derived_from=DerivedSource("orders", "customer_id", "id"),
+        )
+
+
+COUNT_ONLY = DerivedSource("orders", "customer_id", "id")
+
+
+@pytest.mark.parametrize(
+    ("key_role", "count_role"),
+    [(CATEGORY, MEASURE), (None, MEASURE), (KEY, CATEGORY), (KEY, KEY)],
+)
+def test_entity_rejects_derived_columns_with_the_wrong_role(
+    key_role: ColumnRole | None, count_role: ColumnRole
+) -> None:
+    columns = [
+        EntityAttribute("customer_id", "customer id", key_role),
+        EntityAttribute("count_orders", "number of orders", count_role),
+    ]
+    with pytest.raises(GraphError, match="needs role"):
+        EntityNode(
+            "orders_by_customer",
+            columns,
+            derived_from=COUNT_ONLY,
+            primary_key=("customer_id",),
+        )
+
+
+@pytest.mark.parametrize(
+    "primary_key", [(), ("count_orders",), ("customer_id", "count_orders")]
+)
+def test_entity_rejects_a_derived_primary_key_other_than_the_key(
+    primary_key: tuple[str, ...],
+) -> None:
+    with pytest.raises(GraphError, match="primary key must be"):
+        EntityNode(
+            "orders_by_customer",
+            attributes(("customer_id", KEY), ("count_orders", MEASURE)),
+            derived_from=COUNT_ONLY,
+            primary_key=primary_key,
         )

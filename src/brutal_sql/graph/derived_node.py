@@ -104,7 +104,12 @@ def _require_original_table(source: EntityNode) -> None:
 
 
 def _require_foreign_key_column(source: EntityNode, column: str) -> None:
-    """Raise GraphError unless column alone is a foreign key of the source."""
+    """Raise GraphError unless column alone is a foreign key of the source.
+
+    A self-referencing foreign key (e.g. employee.manager_id, whose edge goes
+    to the mirror node) is accepted here; generate_derived_nodes (ANT-80)
+    leaves such keys out.
+    """
     _require_column(source, column)
     for edge in source.edges:
         if edge.edge_type is EdgeType.FORWARD and edge.source_fields == (column,):

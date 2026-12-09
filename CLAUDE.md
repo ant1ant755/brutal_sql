@@ -63,6 +63,9 @@ Screenshots and videos go in `screenshots/` (gitignored).
   the join paths used to build SQL. Plain Python classes, no database access. A
   self-referencing table (e.g. `employee.manager_id → employee.id`) gets a graph-only
   **mirror** node (`managers`) whose `MirrorSource` says how to rebuild it as a derived table.
+  A **derived node** (`orders_by_customer`) is a graph-only summary of one table grouped by one
+  of its foreign key columns: `build_derived_node(graph, ...)` makes it, and its `DerivedSource`
+  (source table, key, COUNT/AGG items) is kept in `EntityNode.derived_from` and in the graph JSON.
   Ontology annotations (`annotations.py`, `annotation_apply.py`): a JSON file next to the graph
   gives each table a type (`entity`/`dimension`) and each `edge_id` real verbs and a role name;
   `draft_annotations(graph)` writes it with `TODO` values, `apply_annotations` fills them in.
