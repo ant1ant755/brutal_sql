@@ -27,6 +27,11 @@ from brutal_sql.graph.count_items import (
     count_items,
 )
 from brutal_sql.graph.derived_node import build_derived_node, require_derived_source
+from brutal_sql.graph.derived_nodes import (
+    DEFAULT_MAX_DERIVED_NODES,
+    derived_node_sources,
+    generate_derived_nodes,
+)
 from brutal_sql.graph.derived_source import DerivedSource
 from brutal_sql.graph.entity import (
     ColumnRole,
@@ -102,6 +107,9 @@ __all__ = [
     "count_items",
     "DerivedSource",
     "build_derived_node",
+    "DEFAULT_MAX_DERIVED_NODES",
+    "derived_node_sources",
+    "generate_derived_nodes",
     "require_derived_source",
     "fan_out_safe_item_sets",
     "referenced_table",
