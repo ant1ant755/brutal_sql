@@ -6,7 +6,9 @@ mirror (so self-references like employee.manager_id are left out), each set
 of 1 to max_aggs items, chosen from COUNT(DISTINCT pk) and one AGG slot per
 measure column. Fan-out does not apply: a summary reads one table.
 
-The nodes are added to a copy of the graph; the original is never changed.
+Each node is joined to its key's table by a forward and a backward edge
+(derived_edges.py). The nodes are added to a copy of the graph; the
+original is never changed.
 The definitions are listed first and checked against max_derived_nodes, so
 a schema that would give too many nodes raises before any node is built.
 """
@@ -14,6 +16,7 @@ a schema that would give too many nodes raises before any node is built.
 import copy
 from itertools import combinations
 
+from brutal_sql.graph.derived_edges import add_derived_node_edges
 from brutal_sql.graph.derived_node import build_derived_node
 from brutal_sql.graph.derived_source import DerivedSource
 from brutal_sql.graph.entity import ColumnRole, EdgeType, EntityNode
@@ -30,7 +33,9 @@ def generate_derived_nodes(
     *,
     max_derived_nodes: int = DEFAULT_MAX_DERIVED_NODES,
 ) -> Graph:
-    """Return a copy of graph with every derived node added, in a stable order.
+    """Return a copy of graph with every derived node and its two edges added.
+
+    Nodes are added in a stable order (see derived_node_sources).
 
     Raises GraphError if max_aggs or max_derived_nodes is not an integer of at
     least 1, or, before any node is built, if there would be more than
@@ -45,7 +50,9 @@ def generate_derived_nodes(
         )
     extended = copy.deepcopy(graph)
     for definition in definitions:
-        extended.add_node(_build_node(extended, definition, max_aggs))
+        node = _build_node(extended, definition, max_aggs)
+        extended.add_node(node)
+        add_derived_node_edges(extended, node.name)
     return extended
 
 

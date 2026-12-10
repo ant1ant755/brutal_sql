@@ -10,6 +10,10 @@ side matches. That only means something when a parent row can have no match:
 * The parent is a mirror walked back to its physical table (managers ->
   employee): never eligible. A mirror holds only referenced rows, so every
   row matches.
+* The parent is a derived node walked to its key's table (orders_by_customer
+  -> customer): never eligible. Every summary row has its key's row, like a
+  NOT NULL foreign key. The other way (customer -> orders_by_customer) is a
+  backward edge, so eligible: a customer can have no summary row.
 """
 
 from brutal_sql.graph.entity import Edge, EdgeType
@@ -26,6 +30,8 @@ def is_outer_eligible(graph: Graph, parent: str, edge: Edge) -> bool:
     node = graph.get_node(parent)
     if edge not in node.edges:
         raise JoinTreeError(f"edge {edge.edge_id!r} does not start at {parent!r}")
+    if node.is_derived:
+        return False
     mirror = node.mirror_of
     if mirror is not None and edge.target_table == mirror.physical_table:
         return False
