@@ -1,5 +1,7 @@
 """Join rules for derived node edges: outer eligibility and fan-out (no database)."""
 
+import dataclasses
+
 import pytest
 
 from brutal_sql.graph import (
@@ -9,6 +11,7 @@ from brutal_sql.graph import (
     EntityAttribute,
     EntityNode,
     Graph,
+    GraphError,
     JoinTree,
     JoinTreeError,
     JoinType,
@@ -85,21 +88,29 @@ def test_orders_by_customer_to_customer_is_not_outer_eligible() -> None:
     assert not is_tree_edge_outer_eligible(graph, derived_edge("orders_by_customer"))
 
 
-def test_derived_parent_is_never_eligible_even_on_a_nullable_edge() -> None:
+def test_graph_rejects_a_nullable_derived_edge() -> None:
     graph = base_graph()
     graph.add_node(build_derived_node(graph, "orders", "customer_id", max_aggs=1))
-    forward, backward = graph.add_foreign_key(
-        "orders_by_customer",
-        "customer_id",
-        "customer",
-        "id",
-        "a",
-        "b",
-        edge_id=DERIVED_FK,
-        nullable=True,
-    )
-    assert not is_outer_eligible(graph, "orders_by_customer", forward)
-    assert is_outer_eligible(graph, "customer", backward)
+    with pytest.raises(GraphError, match="cannot be nullable"):
+        graph.add_foreign_key(
+            "orders_by_customer",
+            "customer_id",
+            "customer",
+            "id",
+            "a",
+            "b",
+            edge_id=DERIVED_FK,
+            nullable=True,
+        )
+    assert graph.get_node("orders_by_customer").edges == []
+
+
+def test_derived_parent_is_never_eligible_even_if_its_edge_were_nullable() -> None:
+    graph = shop()
+    node = graph.get_node("orders_by_customer")
+    # bypass the graph's checks to prove the rule does not rely on the flag
+    node.edges[0] = dataclasses.replace(node.edges[0], nullable=True)
+    assert not is_outer_eligible(graph, "orders_by_customer", node.edges[0])
 
 
 def test_derived_edge_from_the_wrong_parent_raises() -> None:

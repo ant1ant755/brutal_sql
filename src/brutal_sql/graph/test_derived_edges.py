@@ -131,7 +131,13 @@ def test_a_derived_node_gets_only_one_key_edge() -> None:
     graph = extended_shop()
     with pytest.raises(GraphError, match="already has its key edge"):
         graph.add_foreign_key(
-            "orders_by_customer", "customer_id", "customer", "id", "other", "verbs"
+            "orders_by_customer",
+            "customer_id",
+            "customer",
+            "id",
+            "other",
+            "verbs",
+            edge_id=ORDERS_BY_CUSTOMER_ID,
         )
     assert len(graph.get_node("orders_by_customer").edges) == 1
 

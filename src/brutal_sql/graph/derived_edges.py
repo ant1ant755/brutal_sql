@@ -8,8 +8,10 @@ and NOT NULL, since rows with a NULL key are left out of the summary.
 
 Cap ("join back only on a key"): a derived node has at most that one forward
 edge, its key's table has at most the one backward edge to it, and no other
-edge touches a derived node. Graph checks this when nodes and foreign keys
-are added, and so when a graph is loaded from JSON.
+edge touches a derived node. Both edges must carry the node's own edge_id
+(derived_edge_id) and nullable=False. Graph checks all of this when nodes and
+foreign keys are added, and so when a graph is loaded from JSON; the
+require_* functions here are Graph's internal checks.
 """
 
 from collections.abc import Sequence
@@ -31,19 +33,24 @@ def derived_key_target(graph: "Graph", node: EntityNode) -> tuple[str, str]:
 
     It is the target of the source table's one-column foreign key on the key
     column, e.g. ("customer", "id") for orders_by_customer. Raises GraphError
-    if node is not derived or the source has no such foreign key.
+    if node is not derived, or the source has no such foreign key or several
+    to different targets (the key's table would be ambiguous).
     """
     definition = _definition(node)
     source = graph.get_node(definition.source_table)
-    for edge in source.edges:
-        if edge.edge_type is EdgeType.FORWARD and edge.source_fields == (
-            definition.key_column,
-        ):
-            return edge.target_table, edge.target_table_field
-    raise GraphError(
-        f"derived node {node.name!r}: {definition.source_table}."
-        f"{definition.key_column} is not a one-column foreign key"
-    )
+    targets = {
+        (edge.target_table, edge.target_table_field)
+        for edge in source.edges
+        if edge.edge_type is EdgeType.FORWARD
+        and edge.source_fields == (definition.key_column,)
+    }
+    if len(targets) != 1:
+        raise GraphError(
+            f"derived node {node.name!r}: {definition.source_table}."
+            f"{definition.key_column} must be exactly one one-column foreign "
+            f"key, found {len(targets)}"
+        )
+    return targets.pop()
 
 
 def derived_edge_id(graph: "Graph", node: EntityNode) -> str:
@@ -135,6 +142,7 @@ def _require_key_edge(
             f"derived node {node.name!r} joins only {target_table}.{target_column} "
             f"on its key {key!r}, not {edge.target_table!r} on {edge.column_pairs!r}"
         )
+    _require_edge_identity(graph, node, edge)
     if existing:
         raise GraphError(f"derived node {node.name!r} already has its key edge")
 
@@ -155,5 +163,20 @@ def _require_back_edge(
             f"only {target_table}.{target_column} joins derived node "
             f"{derived.name!r}, not {node.name!r} on {edge.column_pairs!r}"
         )
+    _require_edge_identity(graph, derived, edge)
     if any(other.target_table == derived.name for other in existing):
         raise GraphError(f"{node.name!r} already joins derived node {derived.name!r}")
+
+
+def _require_edge_identity(graph: "Graph", derived: EntityNode, edge: Edge) -> None:
+    """Require the derived node's own edge_id and nullable=False on edge."""
+    edge_id = derived_edge_id(graph, derived)
+    if edge.edge_id != edge_id:
+        raise GraphError(
+            f"edge of derived node {derived.name!r} must have edge_id {edge_id!r}, "
+            f"got {edge.edge_id!r}"
+        )
+    if edge.nullable is not False:
+        raise GraphError(
+            f"edge {edge_id!r} of derived node {derived.name!r} cannot be nullable"
+        )
