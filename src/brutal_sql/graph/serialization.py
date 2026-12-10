@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 from brutal_sql.graph.column_roles import parse_column_role
+from brutal_sql.graph.derived_source import DerivedSource
 from brutal_sql.graph.entity import (
     ColumnRole,
     Edge,
@@ -47,6 +48,19 @@ def _node_to_dict(node: EntityNode) -> dict[str, Any]:
         "mirror_of": _mirror_to_dict(node.mirror_of),
         "table_type": None if node.table_type is None else node.table_type.value,
         "primary_key": list(node.primary_key),
+        "derived_from": _derived_to_dict(node.derived_from),
+    }
+
+
+def _derived_to_dict(source: DerivedSource | None) -> dict[str, Any] | None:
+    """Return a derived node's definition as a plain dict, or None if not derived."""
+    if source is None:
+        return None
+    return {
+        "source_table": source.source_table,
+        "key_column": source.key_column,
+        "count_column": source.count_column,
+        "agg_columns": list(source.agg_columns),
     }
 
 
@@ -94,21 +108,42 @@ def graph_from_dict(data: dict[str, Any]) -> Graph:
 def _node_from_dict(data: dict[str, Any]) -> EntityNode:
     """Rebuild one node, its attributes and its edges."""
     attributes = [
-        EntityAttribute(
-            attribute["name"],
-            attribute["readable_name"],
-            _role_from_value(
-                attribute.get("role"), f"{data['name']}.{attribute['name']}"
-            ),
-        )
-        for attribute in data["attributes"]
+        _attribute_from_dict(data["name"], item) for item in data["attributes"]
     ]
     edges = [_edge_from_dict(edge) for edge in data["edges"]]
     mirror_of = _mirror_from_dict(data.get("mirror_of"))
     table_type = _table_type_from_value(data.get("table_type"))
     primary_key = tuple(data.get("primary_key", ()))
+    derived_from = _derived_from_dict(data.get("derived_from"))
     return EntityNode(
-        data["name"], attributes, edges, mirror_of, table_type, primary_key
+        data["name"],
+        attributes,
+        edges,
+        mirror_of,
+        table_type,
+        primary_key,
+        derived_from=derived_from,
+    )
+
+
+def _attribute_from_dict(node_name: str, data: dict[str, Any]) -> EntityAttribute:
+    """Rebuild one attribute of node_name with its role."""
+    role = _role_from_value(data.get("role"), f"{node_name}.{data['name']}")
+    return EntityAttribute(data["name"], data["readable_name"], role)
+
+
+def _derived_from_dict(data: dict[str, Any] | None) -> DerivedSource | None:
+    """Rebuild a derived node's definition; None (or a missing key) means none."""
+    if data is None:
+        return None
+    agg_columns = data["agg_columns"]
+    if not isinstance(agg_columns, list):
+        raise GraphError(f"agg_columns must be a list, got {agg_columns!r}")
+    return DerivedSource(
+        data["source_table"],
+        data["key_column"],
+        data["count_column"],
+        tuple(agg_columns),
     )
 
 
