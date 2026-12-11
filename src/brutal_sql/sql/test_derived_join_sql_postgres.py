@@ -51,10 +51,15 @@ def filled_sql(graph: Graph, tree: JoinTree) -> tuple[str, bool]:
     return filled + "\nLIMIT 1", bool(slots)
 
 
+def tree_label(tree: JoinTree) -> str:
+    """Return "join tree <canonical key>" for error messages."""
+    return f"join tree {canonical_key(tree)}"
+
+
 def run_sql(
-    connection: Connection, settings: ConnectionSettings, tree: JoinTree, sql: str
+    connection: Connection, settings: ConnectionSettings, label: str, sql: str
 ) -> list[tuple]:
-    """Run sql and return its rows; raise TreeRunError naming the tree if it fails.
+    """Run sql and return its rows; raise TreeRunError naming label if it fails.
 
     The driver's message has credentials masked and the raw error is not chained.
     """
@@ -63,9 +68,7 @@ def run_sql(
     except DBAPIError as error:
         reason = mask_credentials(str(error.orig), settings)
         cause = SanitizedDriverError(f"{type(error).__name__}: {reason}")
-        raise TreeRunError(
-            f"join tree {canonical_key(tree)} failed: {reason}\n{sql}"
-        ) from cause
+        raise TreeRunError(f"{label} failed: {reason}\n{sql}") from cause
 
 
 def test_customer_join_orders_by_customer_gives_the_ticket_example(
@@ -85,7 +88,7 @@ def test_every_tree_with_derived_nodes_runs_with_slots_filled_with_sum(
     started, with_slots = time.monotonic(), 0
     for tree in trees:
         sql, had_slots = filled_sql(graph, tree)
-        run_sql(shop_connection, joins_shop_schema, tree, sql)
+        run_sql(shop_connection, joins_shop_schema, tree_label(tree), sql)
         with_slots += had_slots
     print(f"{len(trees)} derived trees ran in {time.monotonic() - started:.1f}s")
     assert len(trees) == 10_284
@@ -99,9 +102,8 @@ def test_customer_anti_orders_by_customer_returns_the_customer_with_no_orders(
     tree = customer_summary_tree(graph, JoinType.ANTI)
     keys = {canonical_key(variant) for variant in find_all_join_variants(graph, 2)}
     assert canonical_key(tree) in keys
-    rows = run_sql(
-        shop_connection, joins_shop_schema, tree, build_join_sql(graph, tree)
-    )
+    sql = build_join_sql(graph, tree)
+    rows = run_sql(shop_connection, joins_shop_schema, tree_label(tree), sql)
     assert rows == [(2, "Bob", "FR")]
 
 
@@ -110,9 +112,8 @@ def test_customer_join_orders_by_customer_counts_each_customers_orders(
 ) -> None:
     graph = extended_shop(joins_shop_schema)
     tree = customer_summary_tree(graph)
-    rows = run_sql(
-        shop_connection, joins_shop_schema, tree, build_join_sql(graph, tree)
-    )
+    sql = build_join_sql(graph, tree)
+    rows = run_sql(shop_connection, joins_shop_schema, tree_label(tree), sql)
     counts = {row[0]: (row[-2], row[-1]) for row in rows}
     assert counts == {1: (1, 2), 3: (3, 1)}
 
@@ -123,8 +124,8 @@ def test_a_summary_leaves_out_rows_with_a_null_key(
     graph = extended_shop(joins_shop_schema)
     source = graph.get_node("complaints_by_order").derived_from
     select = build_derived_select(joins_shop_schema.schema_name, source)
-    tree = customer_summary_tree(graph)
-    assert run_sql(shop_connection, joins_shop_schema, tree, select) == [(10, 1)]
+    label = "complaints_by_order"
+    assert run_sql(shop_connection, joins_shop_schema, label, select) == [(10, 1)]
     without_filter = select.replace('WHERE "complaints"."order_id" IS NOT NULL ', "")
-    rows = run_sql(shop_connection, joins_shop_schema, tree, without_filter)
+    rows = run_sql(shop_connection, joins_shop_schema, label, without_filter)
     assert sorted(rows, key=str) == [(10, 1), (None, 1)]
