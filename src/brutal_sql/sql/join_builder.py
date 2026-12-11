@@ -11,8 +11,9 @@ match, each once: WHERE EXISTS (...). The child's whole branch lives in the
 subquery and its columns are left out of the SELECT.
 Every table is schema-qualified and aliased by its graph name; a mirror table
 becomes a derived table holding only the referenced rows of its physical
-table. Identifiers are always double-quoted. The same tree always gives the
-same text.
+table, and a derived node becomes a subquery that rebuilds its keyed summary
+(derived_select.py). Identifiers are always double-quoted. The same tree always
+gives the same text.
 """
 
 from collections import deque
@@ -29,20 +30,13 @@ from brutal_sql.graph import (
     edges_outward,
     output_tables,
 )
+from brutal_sql.sql.derived_select import build_derived_select
+from brutal_sql.sql.identifiers import SqlBuildError, quote_identifier
+
+__all__ = ["SqlBuildError", "build_from_lines", "build_join_sql", "quote_identifier"]
 
 JOIN_KEYWORDS = {JoinType.INNER: "JOIN", JoinType.LEFT: "LEFT JOIN"}
 FILTER_KEYWORDS = {JoinType.ANTI: "NOT EXISTS", JoinType.SEMI: "EXISTS"}
-
-
-class SqlBuildError(ValueError):
-    """Raised when a join tree cannot be turned into SQL."""
-
-
-def quote_identifier(name: str) -> str:
-    """Return name as a double-quoted SQL identifier, doubling inner quotes."""
-    if not isinstance(name, str) or not name:
-        raise SqlBuildError(f"identifier must be a non-empty string, got {name!r}")
-    return '"' + name.replace('"', '""') + '"'
 
 
 def build_join_sql(graph: Graph, tree: JoinTree) -> str:
@@ -180,6 +174,9 @@ def _source(graph: Graph, table: str) -> str:
     alias = quote_identifier(table)
     if node.mirror_of is not None:
         return f"({_mirror_select(graph.schema_name, node.mirror_of)}) AS {alias}"
+    if node.derived_from is not None:
+        derived = build_derived_select(graph.schema_name, node.derived_from)
+        return f"({derived}) AS {alias}"
     return f"{quote_identifier(graph.schema_name)}.{alias} AS {alias}"
 
 
