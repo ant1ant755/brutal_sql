@@ -16,7 +16,14 @@ every slot and accepts nothing else.
 import re
 from collections.abc import Mapping
 
-from brutal_sql.graph import AggregationShape, AggSlot, CountItem, Graph, TableColumn
+from brutal_sql.graph import (
+    AggregationShape,
+    AggSlot,
+    CountItem,
+    Graph,
+    TableColumn,
+    derived_nodes_in,
+)
 from brutal_sql.sql.join_builder import (
     SqlBuildError,
     build_from_lines,
@@ -31,12 +38,14 @@ SLOT_PATTERN = re.compile(r"\{(agg[1-9][0-9]*)\}")
 def build_aggregation_sql(graph: Graph, shape: AggregationShape) -> str:
     """Return the SQL template for an aggregation shape of graph.
 
-    Raises SqlBuildError if shape is not an AggregationShape or if a table or
+    Raises SqlBuildError if shape is not an AggregationShape, if its tree holds
+    a derived node with AGG slots (not supported yet), or if a table or
     column name itself looks like a slot ({aggN}), and what the join builder
     raises for its tree.
     """
     if not isinstance(shape, AggregationShape):
         raise SqlBuildError(f"not an AggregationShape: {shape!r}")
+    _require_no_derived_agg_slots(graph, shape)
     groups = [_column(column) for column in shape.group_columns]
     selected = [
         *groups,
@@ -49,6 +58,21 @@ def build_aggregation_sql(graph: Graph, shape: AggregationShape) -> str:
     template = "\n".join(lines)
     _require_only_slot_markers(template, shape.agg_slots)
     return template
+
+
+def _require_no_derived_agg_slots(graph: Graph, shape: AggregationShape) -> None:
+    """Raise SqlBuildError if a derived node of the tree has AGG slots.
+
+    Its {aggN} markers would share names with the shape's own slots and with
+    other derived nodes' slots, so fill_agg_slots could not tell them apart.
+    Naming them apart is left to ANT-88.
+    """
+    for node in derived_nodes_in(graph, shape.tree.tables):
+        if node.derived_from.agg_slots:
+            raise SqlBuildError(
+                f"derived node {node.name!r} has AGG slots; filling them in an "
+                "aggregation is not supported yet (ANT-88)"
+            )
 
 
 def _require_only_slot_markers(template: str, slots: tuple[AggSlot, ...]) -> None:

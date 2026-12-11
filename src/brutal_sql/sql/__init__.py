@@ -6,6 +6,7 @@ from brutal_sql.sql.aggregation_builder import (
     fill_agg_slots,
 )
 from brutal_sql.sql.column_select import build_join_sql_for_columns
+from brutal_sql.sql.derived_select import build_derived_select
 from brutal_sql.sql.join_builder import (
     SqlBuildError,
     build_from_lines,
@@ -17,6 +18,7 @@ __all__ = [
     "AGG_FUNCTIONS",
     "SqlBuildError",
     "build_aggregation_sql",
+    "build_derived_select",
     "build_from_lines",
     "build_join_sql",
     "build_join_sql_for_columns",
