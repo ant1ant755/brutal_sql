@@ -38,6 +38,13 @@ from brutal_sql.graph.derived_nodes import (
     generate_derived_nodes,
 )
 from brutal_sql.graph.derived_source import DerivedSource
+from brutal_sql.graph.derived_tree_caps import (
+    DEFAULT_MAX_DERIVED_PER_TREE,
+    derived_nodes_in,
+    has_derived_node,
+    is_within_derived_caps,
+    require_max_derived_per_tree,
+)
 from brutal_sql.graph.entity import (
     ColumnRole,
     Edge,
@@ -112,6 +119,11 @@ __all__ = [
     "count_items",
     "DerivedSource",
     "add_derived_node_edges",
+    "DEFAULT_MAX_DERIVED_PER_TREE",
+    "derived_nodes_in",
+    "has_derived_node",
+    "is_within_derived_caps",
+    "require_max_derived_per_tree",
     "build_derived_node",
     "derived_edge_id",
     "derived_key_target",
