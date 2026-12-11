@@ -5,7 +5,10 @@ Joining from the referenced ("one") side of a foreign key to its referencing
 SUM(orders.total_amount) over orders JOIN order_items counts an order once
 per item. A table is repeated when the path from it to another output table
 crosses such an edge. Tables inside ANTI or SEMI branches are only filters
-and repeat nothing. COUNT(DISTINCT key) stays correct and is never dropped.
+and repeat nothing. A derived node's edge to its key's table is one-to-one
+(one summary row per key value), so it repeats nothing itself; it still
+links the tables on its two sides. COUNT(DISTINCT key) stays correct and is
+never dropped.
 """
 
 from brutal_sql.graph.aggregation_shape import AggSlot, CountItem
@@ -47,9 +50,17 @@ def repeated_tables(graph: Graph, tree: JoinTree) -> list[str]:
     joins = [e for e in tree.edges if {e.parent_table, e.child_table} <= outputs]
     repeated: set[str] = set()
     for edge in joins:
+        if _is_one_to_one(graph, edge):
+            continue
         others = [other for other in joins if other is not edge]
         repeated |= _side_of(referenced_table(graph, edge), others)
     return sorted(repeated)
+
+
+def _is_one_to_one(graph: Graph, tree_edge: TreeEdge) -> bool:
+    """True when the tree edge touches a derived node: one row per key value."""
+    tables = (tree_edge.parent_table, tree_edge.child_table)
+    return any(graph.get_node(table).is_derived for table in tables)
 
 
 def _side_of(start: str, edges: list[TreeEdge]) -> set[str]:

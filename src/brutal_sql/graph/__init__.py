@@ -26,6 +26,11 @@ from brutal_sql.graph.count_items import (
     count_item_sets,
     count_items,
 )
+from brutal_sql.graph.derived_edges import (
+    add_derived_node_edges,
+    derived_edge_id,
+    derived_key_target,
+)
 from brutal_sql.graph.derived_node import build_derived_node, require_derived_source
 from brutal_sql.graph.derived_nodes import (
     DEFAULT_MAX_DERIVED_NODES,
@@ -106,7 +111,10 @@ __all__ = [
     "count_item_sets",
     "count_items",
     "DerivedSource",
+    "add_derived_node_edges",
     "build_derived_node",
+    "derived_edge_id",
+    "derived_key_target",
     "DEFAULT_MAX_DERIVED_NODES",
     "derived_node_sources",
     "generate_derived_nodes",
