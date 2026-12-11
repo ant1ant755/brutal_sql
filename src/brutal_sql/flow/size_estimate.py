@@ -12,12 +12,15 @@ from math import comb
 
 from brutal_sql.flow.join_trees import find_all_join_variants
 from brutal_sql.graph import (
+    DEFAULT_MAX_DERIVED_PER_TREE,
     Graph,
     GraphError,
     JoinTree,
     count_items,
     eligible_group_columns,
+    has_derived_node,
     measure_columns,
+    require_max_derived_per_tree,
 )
 from brutal_sql.graph.group_by_sets import require_cap
 
@@ -26,11 +29,15 @@ MAX_CANDIDATES = 1_000_000
 
 @dataclass(frozen=True)
 class SizeEstimateRow:
-    """Join trees and an upper bound on aggregation shapes for one tree size."""
+    """Join trees and an upper bound on aggregation shapes for one tree size.
+
+    derived_trees counts the join trees that hold at least one derived node.
+    """
 
     tables: int
     join_trees: int
     shape_bound: int
+    derived_trees: int = 0
 
     @property
     def total(self) -> int:
@@ -54,18 +61,27 @@ def estimate_trees(
     graph: Graph, trees: list[JoinTree], max_groupby: int, max_aggs: int
 ) -> list[SizeEstimateRow]:
     """Return one row per tree size present in trees, smallest first."""
-    by_size: dict[int, list[int]] = {}
+    by_size: dict[int, list[JoinTree]] = {}
     for tree in trees:
-        bound = shape_bound(graph, tree, max_groupby, max_aggs)
-        by_size.setdefault(len(tree.tables), []).append(bound)
+        by_size.setdefault(len(tree.tables), []).append(tree)
     return [
-        SizeEstimateRow(size, len(bounds), sum(bounds))
-        for size, bounds in sorted(by_size.items())
+        SizeEstimateRow(
+            size,
+            len(sized),
+            sum(shape_bound(graph, tree, max_groupby, max_aggs) for tree in sized),
+            sum(1 for tree in sized if has_derived_node(graph, tree)),
+        )
+        for size, sized in sorted(by_size.items())
     ]
 
 
 def estimate_candidates(
-    graph: Graph, max_tables: int, max_groupby: int, max_aggs: int
+    graph: Graph,
+    max_tables: int,
+    max_groupby: int,
+    max_aggs: int,
+    *,
+    max_derived_per_tree: int = DEFAULT_MAX_DERIVED_PER_TREE,
 ) -> list[SizeEstimateRow]:
     """Return the size estimate per tree size 1 to max_tables.
 
@@ -74,7 +90,10 @@ def estimate_candidates(
     """
     require_cap(max_groupby, "max_groupby")
     require_cap(max_aggs, "max_aggs")
-    trees = find_all_join_variants(graph, max_tables)
+    require_max_derived_per_tree(max_derived_per_tree)
+    trees = find_all_join_variants(
+        graph, max_tables, max_derived_per_tree=max_derived_per_tree
+    )
     return estimate_trees(graph, trees, max_groupby, max_aggs)
 
 
