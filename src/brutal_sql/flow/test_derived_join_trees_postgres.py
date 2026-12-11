@@ -116,12 +116,12 @@ def test_estimate_is_never_below_the_real_count_on_derived_trees(
     joins_shop_schema: ConnectionSettings, max_groupby: int, max_aggs: int
 ) -> None:
     graph = extended_shop(joins_shop_schema)
-    trees = find_all_join_variants(graph, 3)
+    trees = find_all_join_variants(graph, 5)
     derived = [tree for tree in trees if has_derived_node(graph, tree)]
     assert derived
     for tree in derived:
         real = len(generate_aggregation_shapes(graph, tree, max_groupby, max_aggs))
         assert shape_bound(graph, tree, max_groupby, max_aggs) >= real
-    rows = estimate_candidates(graph, 3, max_groupby, max_aggs)
+    rows = estimate_candidates(graph, 5, max_groupby, max_aggs)
     assert sum(row.join_trees for row in rows) == len(trees)
     assert sum(row.derived_trees for row in rows) == len(derived)

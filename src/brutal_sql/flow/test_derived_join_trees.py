@@ -158,6 +158,6 @@ def test_estimate_is_never_below_the_real_shape_count(
     max_groupby: int, max_aggs: int
 ) -> None:
     graph = extended_shop()
-    for tree in find_all_join_variants(graph, 3):
+    for tree in find_all_join_variants(graph, 5):
         real = len(generate_aggregation_shapes(graph, tree, max_groupby, max_aggs))
         assert shape_bound(graph, tree, max_groupby, max_aggs) >= real
