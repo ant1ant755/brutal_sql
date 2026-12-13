@@ -70,7 +70,16 @@ def test_report_rejects_a_non_graph(graph: object) -> None:
 
 @pytest.mark.parametrize(
     ("max_tables", "max_groupby", "max_aggs"),
-    [(0, 1, 1), (2, -1, 1), (2, 1, -1), (2, True, 1), (2, 1, 1.5)],
+    [
+        (0, 1, 1),
+        (1.5, 1, 1),
+        ("2", 1, 1),
+        (True, 1, 1),
+        (2, -1, 1),
+        (2, 1, -1),
+        (2, True, 1),
+        (2, 1, 1.5),
+    ],
 )
 def test_report_rejects_bad_caps(
     max_tables: int, max_groupby: int, max_aggs: int

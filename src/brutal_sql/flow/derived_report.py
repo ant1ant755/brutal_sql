@@ -7,8 +7,14 @@ On a graph extended with derived nodes (generate_derived_nodes) it counts:
   node, the aggregation shapes over those trees (M2.07), their value-slot
   variants (M4.09) and the M2.09 upper-bound estimate of those shapes.
 
+It counts the whole space the generator explores, not only the trees
+candidates are built on (candidate_trees drops duplicate filtering-summary
+trees and, until M5, trees with AGG-slot summaries), so its Shapes column is
+larger than the number of aggregation candidates built.
+
 The aggregation report (aggregation_report.py) and the join report stay as
-they are; this report sits next to them.
+they are; this report sits next to them. It is not shown in the UI yet:
+the app never builds a graph extended with derived nodes.
 """
 
 from dataclasses import dataclass, field
@@ -25,6 +31,7 @@ from brutal_sql.graph import (
     value_slot_variants,
 )
 from brutal_sql.graph.group_by_sets import require_cap
+from brutal_sql.graph.join_subsets import require_max_tables
 
 HEADERS = ("Tables", "Derived trees", "Shapes", "Value slots", "Estimate")
 
@@ -69,6 +76,7 @@ def count_derived_candidates(
     """
     if not isinstance(graph, Graph):
         raise GraphError(f"not a Graph: {graph!r}")
+    require_max_tables(max_tables)
     require_cap(max_groupby, "max_groupby")
     require_cap(max_aggs, "max_aggs")
     rows = {size: DerivedCountRow(size) for size in range(1, max_tables + 1)}

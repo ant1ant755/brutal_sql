@@ -262,8 +262,10 @@ def test_a_failure_names_the_probe_and_sql_but_no_credentials(
     assert "tree/v0/r:customer" in message and "SELECT 1" in message
 
 
-def test_seed_rows_are_rolled_back(connection: Connection) -> None:
-    run_with_seed_rows(connection, [], None)  # type: ignore[arg-type]
+def test_seed_rows_are_rolled_back(
+    connection: Connection, joins_shop_schema: ConnectionSettings
+) -> None:
+    run_with_seed_rows(connection, [], joins_shop_schema)
     count = connection.exec_driver_sql(
         f"SELECT COUNT(*) FROM {SCHEMA}.customer"
     ).scalar_one()
