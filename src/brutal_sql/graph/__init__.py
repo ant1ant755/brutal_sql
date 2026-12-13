@@ -96,7 +96,7 @@ from brutal_sql.graph.join_variants import (
     generate_semi_variants,
     reroot_tree,
 )
-from brutal_sql.graph.mirror import MirrorSource, RowFilter
+from brutal_sql.graph.mirror import MirrorSource, RecursiveDirection, RowFilter
 from brutal_sql.graph.ontology_validator import (
     PLACEHOLDER_VERBS,
     OntologyError,
@@ -191,6 +191,7 @@ __all__ = [
     "JoinTreeError",
     "JoinType",
     "MirrorSource",
+    "RecursiveDirection",
     "NodeNotFoundError",
     "OntologyError",
     "PLACEHOLDER_VERBS",

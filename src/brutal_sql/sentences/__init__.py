@@ -19,6 +19,7 @@ from brutal_sql.sentences.derived import (
     value_slot_phrase,
 )
 from brutal_sql.sentences.errors import AggregationPhraseError, AttributePhraseError
+from brutal_sql.sentences.recursive import AT_ANY_LEVEL, recursive_sentence
 from brutal_sql.sentences.skeleton import (
     SkeletonSentenceError,
     sentence_subjects,
@@ -75,4 +76,6 @@ __all__ = [
     "skeleton_sentence",
     "slotted_sentence",
     "tree_sentences",
+    "AT_ANY_LEVEL",
+    "recursive_sentence",
 ]

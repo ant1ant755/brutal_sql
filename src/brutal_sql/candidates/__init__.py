@@ -29,6 +29,12 @@ from brutal_sql.candidates.output_columns import (
     plain_output_columns,
     unmarked_column,
 )
+from brutal_sql.candidates.recursive import (
+    RecursiveCandidate,
+    fill_recursive_candidate,
+    recursive_candidate,
+    recursive_candidates,
+)
 from brutal_sql.candidates.store import (
     CANDIDATE_BUILDER_VERSION,
     CANDIDATE_FORMAT_VERSION,
@@ -65,6 +71,10 @@ __all__ = [
     "mark_zero_filled",
     "plain_output_columns",
     "unmarked_column",
+    "RecursiveCandidate",
+    "fill_recursive_candidate",
+    "recursive_candidate",
+    "recursive_candidates",
     "CANDIDATE_BUILDER_VERSION",
     "CANDIDATE_FORMAT_VERSION",
     "CandidateStoreError",
