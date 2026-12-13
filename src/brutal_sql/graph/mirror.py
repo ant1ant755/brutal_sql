@@ -18,6 +18,17 @@ def _require_text(value: object, field_name: str) -> None:
         raise GraphError(f"{field_name} must be a non-blank string, got {value!r}")
 
 
+class RecursiveDirection(StrEnum):
+    """Which way a recursive walk over a self-reference goes (pattern 16).
+
+    BELOW: the rows under a starting row, at any level (everyone under john).
+    ABOVE: the chain of rows above it (john's manager, their manager, ...).
+    """
+
+    BELOW = "below"
+    ABOVE = "above"
+
+
 class RowFilter(StrEnum):
     """Which rows of the physical table belong to the mirror."""
 
