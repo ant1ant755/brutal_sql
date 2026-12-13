@@ -90,3 +90,10 @@ def test_graph_without_mirrors_has_no_mirror_node() -> None:
     graph = Graph("shop", [EntityNode("customer", [EntityAttribute("id", "id")])])
     with pytest.raises(SkeletonSentenceError):
         recursive_sentence(graph, "customer", RecursiveDirection.BELOW)
+
+
+def test_above_also_needs_an_annotated_verb() -> None:
+    with pytest.raises(SkeletonSentenceError, match="annotate it first"):
+        recursive_sentence(
+            unannotated_staff_graph(), "managers", RecursiveDirection.ABOVE
+        )

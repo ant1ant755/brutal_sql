@@ -8,7 +8,8 @@ row:
     ABOVE  managers above employee ___, at any level.
 
 The verb is the annotated forward verb of the edge from the table to its
-mirror; a placeholder verb ("references") raises, as for join trees.
+mirror. Both directions need it annotated: a placeholder verb
+("references") raises, as for join trees, even though only BELOW reads it.
 """
 
 from brutal_sql.graph import (
@@ -43,9 +44,9 @@ def recursive_sentence(
     mirror = mirror_node(graph, mirror_name)
     table = readable_name(mirror.mirror_of.physical_table)
     mirror_words = readable_name(mirror.name)
+    verb = mirror_verb(graph, mirror)
     if direction is RecursiveDirection.ABOVE:
         return f"{mirror_words} above {table} {BLANK}, {AT_ANY_LEVEL}."
-    verb = mirror_verb(graph, mirror)
     return f"{table} {verb} {mirror_words}, {AT_ANY_LEVEL}, under {BLANK}."
 
 

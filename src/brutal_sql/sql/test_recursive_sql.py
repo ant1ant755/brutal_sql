@@ -5,6 +5,7 @@ import pytest
 from brutal_sql.graph import MirrorSource, RecursiveDirection
 from brutal_sql.sql import (
     DEFAULT_MAX_DEPTH,
+    MAX_RECURSION_DEPTH,
     SqlBuildError,
     build_recursive_sql,
     recursive_output_columns,
@@ -64,7 +65,7 @@ def test_one_op_and_one_value_marker(direction: RecursiveDirection) -> None:
     assert MARKER_PATTERN.findall(sql) == ["op1", "value1"]
 
 
-@pytest.mark.parametrize("max_depth", [1, 5, 300])
+@pytest.mark.parametrize("max_depth", [1, 5, MAX_RECURSION_DEPTH])
 def test_max_depth_guards_the_recursive_step(max_depth: int) -> None:
     sql = "\n".join(lines(BELOW, max_depth))
     assert f'"depth" < {max_depth}' in sql
@@ -107,3 +108,28 @@ def test_blank_schema_is_rejected(schema: object) -> None:
 def test_non_source_is_rejected() -> None:
     with pytest.raises(SqlBuildError, match="MirrorSource"):
         build_recursive_sql("staff", object(), ABOVE)
+
+
+class FormatsAsSql(int):
+    """An int subclass that formats itself as SQL text."""
+
+    def __format__(self, spec: str) -> str:
+        return "1) SELECT pg_sleep(1) --"
+
+
+def test_int_subclass_is_rejected_so_it_cannot_write_sql() -> None:
+    with pytest.raises(SqlBuildError, match="plain int") as caught:
+        build_recursive_sql("staff", SOURCE, BELOW, FormatsAsSql(5))
+    assert "pg_sleep" not in str(caught.value), "the error repeats the value"
+
+
+@pytest.mark.parametrize("max_depth", [MAX_RECURSION_DEPTH + 1, 10**9])
+def test_max_depth_above_the_limit_is_rejected_without_echo(max_depth: int) -> None:
+    with pytest.raises(SqlBuildError, match="from 1 to") as caught:
+        build_recursive_sql("staff", SOURCE, ABOVE, max_depth)
+    assert str(max_depth) not in str(caught.value), "the error repeats the value"
+
+
+def test_the_limit_is_100() -> None:
+    assert MAX_RECURSION_DEPTH == 100
+    assert '"depth" < 100' in build_recursive_sql("staff", SOURCE, ABOVE, 100)

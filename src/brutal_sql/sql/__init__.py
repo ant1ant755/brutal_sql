@@ -15,6 +15,7 @@ from brutal_sql.sql.join_builder import (
 )
 from brutal_sql.sql.recursive_sql import (
     DEFAULT_MAX_DEPTH,
+    MAX_RECURSION_DEPTH,
     build_recursive_sql,
     recursive_output_columns,
 )
@@ -33,6 +34,7 @@ from brutal_sql.sql.zero_fill import (
 
 __all__ = [
     "DEFAULT_MAX_DEPTH",
+    "MAX_RECURSION_DEPTH",
     "build_recursive_sql",
     "recursive_output_columns",
     "AGG_FUNCTIONS",

@@ -121,7 +121,8 @@ def walk_size(
     """Return (rows, deepest level) the BELOW walk from start produces."""
     below, _ = recursive_candidates(graph, max_depth=max_depth)
     query = fill_recursive_candidate(below, start)
-    walk = query.sql.split("\n)\nSELECT")[0]
+    walk, found, _ = query.sql.partition("\n)\nSELECT")
+    assert found, "the recursive SQL no longer ends its CTE with ')' then SELECT"
     counted = f'{walk}\n)\nSELECT count(*), max("depth") FROM "under_root"'
     return tuple(connection.exec_driver_sql(counted, query.parameters).one())
 

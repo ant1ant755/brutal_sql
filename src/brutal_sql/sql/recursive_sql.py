@@ -16,7 +16,8 @@ everyone who works under john, at every level:
     WHERE "employee"."id" IN (SELECT "under_root"."node_key" FROM "under_root")
 
 ABOVE lists the chain of rows above one row (its manager, their manager...).
-The starting row itself is never in the result. The depth column stops the
+The starting row itself is not in the result, unless the data has a cycle
+through it. The depth column stops the
 walk after max_depth levels, so a cycle in bad data can't run forever; the
 final IN reads each row once, however often the walk reached it. The value
 is left as {op1} {value1} markers for fill_value_slots (bound parameter).
@@ -26,6 +27,9 @@ from brutal_sql.graph import MirrorSource, RecursiveDirection
 from brutal_sql.sql.identifiers import SqlBuildError, quote_identifier
 
 DEFAULT_MAX_DEPTH = 20
+MAX_RECURSION_DEPTH = 100
+"""The deepest walk allowed: deep enough for org charts and parts lists, and
+small enough that a cycle in the data stops quickly."""
 KEY_COLUMN = quote_identifier("node_key")
 DEPTH_COLUMN = quote_identifier("depth")
 
@@ -37,11 +41,21 @@ CTE_NAMES = {
 
 
 def require_max_depth(max_depth: object) -> None:
-    """Raise SqlBuildError unless max_depth is an int (not a bool) of at least 1."""
-    if isinstance(max_depth, bool) or not isinstance(max_depth, int):
-        raise SqlBuildError(f"max_depth must be an int, got {max_depth!r}")
-    if max_depth < 1:
-        raise SqlBuildError(f"max_depth must be at least 1, got {max_depth}")
+    """Raise SqlBuildError unless max_depth is an int from 1 to MAX_RECURSION_DEPTH.
+
+    Only a plain int is accepted, never a bool or another int subclass: the
+    value is written into the SQL text, and a subclass could format itself
+    as anything. The messages name the type or the limits, never the value.
+    """
+    if type(max_depth) is not int:
+        raise SqlBuildError(
+            f"max_depth must be a plain int, got a {type(max_depth).__name__}"
+        )
+    if not 1 <= max_depth <= MAX_RECURSION_DEPTH:
+        raise SqlBuildError(
+            f"max_depth must be from 1 to {MAX_RECURSION_DEPTH}, so a cycle in "
+            "the data stops early"
+        )
 
 
 def recursive_output_columns(source: MirrorSource) -> list[str]:
@@ -70,8 +84,8 @@ def build_recursive_sql(
     BELOW returns the rows under the row whose key matches {value1}; ABOVE the
     rows above the row whose key matches it. At most max_depth levels are
     walked. Raises SqlBuildError for a blank schema, a source that is not a
-    MirrorSource, an unknown direction or a max_depth that is not an int of
-    at least 1.
+    MirrorSource, an unknown direction or a max_depth that is not a plain int
+    from 1 to MAX_RECURSION_DEPTH.
     """
     if not isinstance(direction, RecursiveDirection):
         raise SqlBuildError(f"not a RecursiveDirection: {direction!r}")

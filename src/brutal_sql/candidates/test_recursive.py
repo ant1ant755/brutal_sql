@@ -116,7 +116,9 @@ def test_fill_rejects_a_value_of_the_wrong_type_without_echoing_it(
     below, _ = recursive_candidates(make_staff_graph())
     with pytest.raises(SqlBuildError) as caught:
         fill_recursive_candidate(below, value)
-    assert "DROP" not in str(caught.value), "the error repeats the given value"
+    message = str(caught.value).replace(type(value).__name__, "")
+    assert repr(value) not in message, "the error repeats the given value"
+    assert "DROP" not in message, "the error repeats the given value"
 
 
 def test_text_key_takes_text_not_numbers() -> None:
