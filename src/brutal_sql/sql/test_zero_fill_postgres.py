@@ -16,6 +16,7 @@ from brutal_sql.sql import build_join_sql, fill_agg_slots
 from brutal_sql.sql.test_derived_join_sql import customer_summary_tree, edge_between
 from brutal_sql.sql.test_derived_join_sql_postgres import run_sql, tree_label
 from brutal_sql.sql.test_join_builder_postgres import shop_connection  # noqa: F401
+from brutal_sql.sql.test_zero_fill import nested_left_tree
 
 pytestmark = pytest.mark.postgres
 
@@ -85,3 +86,18 @@ def test_inner_join_has_no_coalesce_and_drops_bob(
     assert "COALESCE" not in sql
     counts = count_by_customer(shop_connection, joins_shop_schema, sql)
     assert counts == {1: 2, 3: 1}
+
+
+def test_nested_left_count_is_null_without_a_parent_row_and_zero_with_one(
+    joins_shop_schema: ConnectionSettings, shop_connection: Connection  # noqa: F811
+) -> None:
+    graph = extended_shop(joins_shop_schema)
+    tree = nested_left_tree(graph)
+    rows = run_sql(
+        shop_connection,
+        joins_shop_schema,
+        tree_label(tree),
+        build_join_sql(graph, tree),
+    )
+    counts = {row[0]: row[-1] for row in rows if row[0] in (2, 3)}
+    assert counts == {2: None, 3: 0}

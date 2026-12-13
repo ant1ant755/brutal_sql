@@ -13,7 +13,11 @@ from brutal_sql.sql.join_builder import (
     build_join_sql,
     quote_identifier,
 )
-from brutal_sql.sql.zero_fill import select_expression, zero_filled_columns
+from brutal_sql.sql.zero_fill import (
+    select_expression,
+    zero_fill_guards,
+    zero_filled_columns,
+)
 
 __all__ = [
     "AGG_FUNCTIONS",
@@ -26,5 +30,6 @@ __all__ = [
     "fill_agg_slots",
     "quote_identifier",
     "select_expression",
+    "zero_fill_guards",
     "zero_filled_columns",
 ]

@@ -29,6 +29,7 @@ from brutal_sql.candidates.output_columns import (
     unmarked_column,
 )
 from brutal_sql.candidates.store import (
+    CANDIDATE_BUILDER_VERSION,
     CANDIDATE_FORMAT_VERSION,
     CandidateStoreError,
     StaleCandidatesError,
@@ -62,6 +63,7 @@ __all__ = [
     "mark_zero_filled",
     "plain_output_columns",
     "unmarked_column",
+    "CANDIDATE_BUILDER_VERSION",
     "CANDIDATE_FORMAT_VERSION",
     "CandidateStoreError",
     "StaleCandidatesError",

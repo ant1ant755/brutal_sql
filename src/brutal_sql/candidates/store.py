@@ -2,7 +2,7 @@
 
 Format (version 1): the first line is a header, then one candidate per line::
 
-    {"format_version": 1, "schema_name": "joins_shop",
+    {"format_version": 1, "builder_version": 2, "schema_name": "joins_shop",
      "caps": {"max_tables": 5, "max_attrs": 2, "max_groupby": 2,
               "max_aggs": 2, "max_candidates": 1000000},
      "graph_hash": "sha256:...", "candidate_count": 2}
@@ -12,7 +12,10 @@ Format (version 1): the first line is a header, then one candidate per line::
 
 graph_hash is the SHA-256 of the annotated graph (tables, columns, edges,
 table types, verbs, role names, column roles), so a file built before an
-annotation changed is refused as stale on load. Loading also checks the
+annotation changed is refused as stale on load. builder_version is bumped
+whenever the builder's SQL or output columns change for the same graph
+(2: zero-filled LEFT counts, ANT-85), so older files are stale too; a file
+without it counts as version 1. Loading also checks the
 format version, the schema name, the caps, the candidate count (a cut-off
 file is refused) and rebuilds each line as a Candidate, whose own checks
 apply. The same candidates always give the same text.
@@ -30,8 +33,16 @@ from brutal_sql.candidates.model import Candidate, CandidateError
 from brutal_sql.graph import Graph, graph_to_dict
 
 CANDIDATE_FORMAT_VERSION = 1
+CANDIDATE_BUILDER_VERSION = 2
 HEADER_KEYS = frozenset(
-    ("format_version", "schema_name", "caps", "graph_hash", "candidate_count")
+    (
+        "format_version",
+        "builder_version",
+        "schema_name",
+        "caps",
+        "graph_hash",
+        "candidate_count",
+    )
 )
 CANDIDATE_KEYS = (
     "candidate_id",
@@ -83,6 +94,7 @@ def candidates_to_jsonl(
     records = [_candidate_to_dict(candidate) for candidate in candidates]
     header = {
         "format_version": CANDIDATE_FORMAT_VERSION,
+        "builder_version": CANDIDATE_BUILDER_VERSION,
         "schema_name": graph.schema_name,
         "caps": _caps_to_dict(caps),
         "graph_hash": hash_text,
@@ -214,6 +226,7 @@ def _check_header(header: dict[str, Any], graph: Graph) -> None:
     if not isinstance(graph, Graph):
         raise CandidateStoreError(f"not a Graph: {graph!r}")
     _check_version(header.get("format_version"))
+    _check_builder_version(header.get("builder_version", 1))
     if set(header) != HEADER_KEYS:
         raise CandidateStoreError(
             f"header must have exactly {sorted(HEADER_KEYS)}, got {sorted(header)}"
@@ -236,6 +249,15 @@ def _check_version(version: object) -> None:
         raise CandidateStoreError(
             f"unsupported candidate format {version!r}; "
             f"expected {CANDIDATE_FORMAT_VERSION}"
+        )
+
+
+def _check_builder_version(version: object) -> None:
+    """Raise StaleCandidatesError unless version is the builder's current one."""
+    if version != CANDIDATE_BUILDER_VERSION or type(version) is not int:
+        raise StaleCandidatesError(
+            f"stale candidate file: it was built by candidate builder version "
+            f"{version!r}, not {CANDIDATE_BUILDER_VERSION}; rebuild the candidates"
         )
 
 

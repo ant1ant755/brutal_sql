@@ -34,7 +34,7 @@ from brutal_sql.graph import (
 )
 from brutal_sql.sql.derived_select import build_derived_select
 from brutal_sql.sql.identifiers import SqlBuildError, quote_identifier
-from brutal_sql.sql.zero_fill import select_expression, zero_filled_columns
+from brutal_sql.sql.zero_fill import select_expression, zero_fill_guards
 
 __all__ = ["SqlBuildError", "build_from_lines", "build_join_sql", "quote_identifier"]
 
@@ -166,7 +166,7 @@ def _select_list(graph: Graph, tree: JoinTree) -> str:
 
     A derived node's COUNT joined with LEFT reads COALESCE(..., 0) (zero_fill.py).
     """
-    zero_filled = zero_filled_columns(graph, tree)
+    zero_filled = zero_fill_guards(graph, tree)
     columns = [
         select_expression(TableColumn(table, attribute.name), zero_filled)
         for table in output_tables(tree)

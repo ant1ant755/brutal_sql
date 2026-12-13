@@ -2,13 +2,21 @@
 
 import pytest
 
-from brutal_sql.graph import GraphError, JoinTree, JoinType, TableColumn, TreeEdge
+from brutal_sql.graph import (
+    Graph,
+    GraphError,
+    JoinTree,
+    JoinType,
+    TableColumn,
+    TreeEdge,
+)
 from brutal_sql.graph.test_derived_tree_caps import base_shop, extended_shop
 from brutal_sql.sql import (
     SqlBuildError,
     build_join_sql,
     build_join_sql_for_columns,
     select_expression,
+    zero_fill_guards,
     zero_filled_columns,
 )
 from brutal_sql.sql.test_derived_join_sql import customer_summary_tree, edge_between
@@ -117,3 +125,47 @@ def test_tree_of_another_graph_raises() -> None:
     tree = customer_summary_tree(GRAPH, JoinType.LEFT)
     with pytest.raises(GraphError):
         zero_filled_columns(base_shop(), tree)
+
+
+def nested_left_tree(graph: Graph = GRAPH) -> JoinTree:
+    """customer LEFT JOIN orders LEFT JOIN order_items_by_order."""
+    path = (("customer", "orders"), ("orders", "order_items_by_order"))
+    edges = tuple(
+        TreeEdge(edge_between(graph, parent, child), parent, child, JoinType.LEFT)
+        for parent, child in path
+    )
+    tables = ("customer", "orders", "order_items_by_order")
+    return JoinTree("customer", tables, edges, graph=graph)
+
+
+ITEMS = TableColumn("order_items_by_order", "count_order_items")
+GUARDED = (
+    'CASE WHEN "orders"."id" IS NOT NULL THEN '
+    'COALESCE("order_items_by_order"."count_order_items", 0) END '
+    'AS "count_order_items"'
+)
+
+
+def test_left_under_left_guards_the_zero_with_the_parent_key() -> None:
+    tree = nested_left_tree()
+    assert zero_fill_guards(GRAPH, tree) == {ITEMS: (TableColumn("orders", "id"),)}
+    assert zero_filled_columns(GRAPH, tree) == {ITEMS}
+    assert build_join_sql(GRAPH, tree).split("\n")[0].endswith(f", {GUARDED}")
+
+
+def test_left_from_the_root_has_no_guard() -> None:
+    tree = customer_summary_tree(GRAPH, JoinType.LEFT)
+    assert zero_fill_guards(GRAPH, tree) == {COUNT: ()}
+
+
+def test_select_expression_writes_a_guarded_zero() -> None:
+    guards = {ITEMS: (TableColumn("orders", "id"),)}
+    assert select_expression(ITEMS, guards) == GUARDED
+    assert select_expression(COUNT, guards) == '"orders_by_customer"."count_orders"'
+
+
+def test_guards_of_bad_input_raise() -> None:
+    with pytest.raises(SqlBuildError, match="not a Graph"):
+        zero_fill_guards(None, nested_left_tree())  # type: ignore[arg-type]
+    with pytest.raises(SqlBuildError, match="not a JoinTree"):
+        zero_fill_guards(GRAPH, None)  # type: ignore[arg-type]

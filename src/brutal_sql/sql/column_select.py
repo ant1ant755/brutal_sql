@@ -11,7 +11,7 @@ from collections.abc import Sequence
 
 from brutal_sql.graph import Graph, JoinTree, TableColumn, output_tables
 from brutal_sql.sql.join_builder import SqlBuildError, build_from_lines
-from brutal_sql.sql.zero_fill import select_expression, zero_filled_columns
+from brutal_sql.sql.zero_fill import select_expression, zero_fill_guards
 
 
 def build_join_sql_for_columns(
@@ -26,7 +26,7 @@ def build_join_sql_for_columns(
     """
     from_lines = build_from_lines(graph, tree)
     _require_columns(graph, tree, columns)
-    zero_filled = zero_filled_columns(graph, tree)
+    zero_filled = zero_fill_guards(graph, tree)
     selected = ", ".join(select_expression(column, zero_filled) for column in columns)
     return "\n".join([f"SELECT {selected}", *from_lines])
 
