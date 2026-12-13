@@ -9,8 +9,19 @@ stays as {aggN} until the question picks it at runtime:
 
 FROM, JOIN and EXISTS come from the join builder, so the joins are the same
 as the plain join tree's. GROUP BY is left out when there is no group column,
-which gives a single total row. fill_agg_slots puts SUM, AVG, MIN or MAX in
-every slot and accepts nothing else.
+which gives a single total row.
+
+On a tree with a derived node joined by LEFT (pattern 6 over pattern 8), an
+AGG slot on that node's COUNT aggregates the zero-filled value (zero_fill.py):
+
+    {agg1}(COALESCE("orders_by_customer"."count_orders", 0)) AS "agg1"
+
+so AVG counts a customer with no orders as 0. Over the raw NULL every
+aggregate would skip that customer and give the INNER tree's answer. INNER
+trees, group columns and count items are unchanged.
+
+fill_agg_slots puts SUM, AVG, MIN or MAX in every slot and accepts nothing
+else.
 """
 
 import re
@@ -29,6 +40,11 @@ from brutal_sql.sql.join_builder import (
     build_from_lines,
     quote_identifier,
 )
+from brutal_sql.sql.zero_fill import (
+    ZeroFillGuards,
+    zero_fill_guards,
+    zero_filled_expression,
+)
 
 AGG_FUNCTIONS = frozenset({"SUM", "AVG", "MIN", "MAX"})
 _CANONICAL_FUNCTIONS = {name: name for name in AGG_FUNCTIONS}
@@ -38,6 +54,9 @@ SLOT_PATTERN = re.compile(r"\{(agg[1-9][0-9]*)\}")
 def build_aggregation_sql(graph: Graph, shape: AggregationShape) -> str:
     """Return the SQL template for an aggregation shape of graph.
 
+    An AGG slot on a LEFT-joined derived COUNT aggregates its zero-filled
+    value (module docstring).
+
     Raises SqlBuildError if shape is not an AggregationShape, if its tree holds
     a derived node with AGG slots (not supported yet), or if a table or
     column name itself looks like a slot ({aggN}), and what the join builder
@@ -46,10 +65,11 @@ def build_aggregation_sql(graph: Graph, shape: AggregationShape) -> str:
     if not isinstance(shape, AggregationShape):
         raise SqlBuildError(f"not an AggregationShape: {shape!r}")
     _require_no_derived_agg_slots(graph, shape)
+    guards = zero_fill_guards(graph, shape.tree)
     groups = [_column(column) for column in shape.group_columns]
     selected = [
         *groups,
-        *(_slot_expression(slot) for slot in shape.agg_slots),
+        *(_slot_expression(slot, guards) for slot in shape.agg_slots),
         *(_count_expression(item) for item in shape.count_items),
     ]
     lines = ["SELECT " + ", ".join(selected), *build_from_lines(graph, shape.tree)]
@@ -110,9 +130,9 @@ def _column(column: TableColumn) -> str:
     return f"{quote_identifier(column.table)}.{quote_identifier(column.column)}"
 
 
-def _slot_expression(slot: AggSlot) -> str:
-    """Return {aggN}("table"."column") AS "aggN"."""
-    column = _column(TableColumn(slot.table, slot.column))
+def _slot_expression(slot: AggSlot, guards: ZeroFillGuards) -> str:
+    """Return {aggN}("table"."column") AS "aggN", zero-filled if in guards."""
+    column = zero_filled_expression(TableColumn(slot.table, slot.column), guards)
     return f"{slot.placeholder}({column}) AS {quote_identifier(slot.slot_id)}"
 
 

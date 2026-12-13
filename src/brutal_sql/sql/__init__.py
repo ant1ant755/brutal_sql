@@ -17,6 +17,7 @@ from brutal_sql.sql.zero_fill import (
     select_expression,
     zero_fill_guards,
     zero_filled_columns,
+    zero_filled_expression,
 )
 
 __all__ = [
@@ -32,4 +33,5 @@ __all__ = [
     "select_expression",
     "zero_fill_guards",
     "zero_filled_columns",
+    "zero_filled_expression",
 ]
