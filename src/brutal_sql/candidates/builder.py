@@ -4,7 +4,9 @@ For each join tree of 1 to max_tables tables (M1), in a stable order:
 
 * plain join candidates: each sentence of the tree (one per subject, M3.03)
   times each attribute variant (M3.05). The variant picks the columns the
-  SQL selects; the tree and its joins are the same for every subject;
+  SQL selects; the tree and its joins are the same for every subject. A
+  derived node's COUNT joined with LEFT is marked zero-filled in
+  output_columns (output_columns.py);
 * aggregation candidates: each aggregation shape of the tree (M2.07) with
   its sentence (M3.06) and SQL template (M2.08). No attribute variants: the
   columns of an aggregation are its group columns and aggregates.
@@ -24,6 +26,7 @@ the order trees are found in:
 
 from brutal_sql.candidates.candidate_count import Caps, plan_candidates
 from brutal_sql.candidates.model import Candidate, CandidateError
+from brutal_sql.candidates.output_columns import plain_output_columns
 from brutal_sql.flow.aggregation_shapes import NamedShape, tree_key_text
 from brutal_sql.flow.size_estimate import MAX_CANDIDATES
 from brutal_sql.graph import (
@@ -94,7 +97,7 @@ def plain_candidates(graph: Graph, tree: JoinTree, max_attrs: int) -> list[Candi
             number = variant.variant_id.removeprefix(VARIANT_PREFIX)
             candidate_id = f"{tree_key}/v{number}/r:{subject}"
             sql = build_join_sql_for_columns(graph, tree, variant.columns)
-            columns = tuple(str(column) for column in variant.columns)
+            columns = plain_output_columns(graph, tree, variant.columns)
             candidates.append(
                 Candidate(
                     candidate_id, variant.sentence, sql, (), tree_key, "", columns

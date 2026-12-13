@@ -3,17 +3,15 @@
 ``build_join_sql`` selects every column of every output table. A sentence
 variant names only some columns (see ``sentences.attributes``), so its SQL
 selects exactly those, as alias.column in the given order, with the same
-FROM, JOIN and WHERE lines.
+FROM, JOIN and WHERE lines. A derived node's COUNT joined with LEFT reads
+COALESCE(..., 0), as in build_join_sql.
 """
 
 from collections.abc import Sequence
 
 from brutal_sql.graph import Graph, JoinTree, TableColumn, output_tables
-from brutal_sql.sql.join_builder import (
-    SqlBuildError,
-    build_from_lines,
-    quote_identifier,
-)
+from brutal_sql.sql.join_builder import SqlBuildError, build_from_lines
+from brutal_sql.sql.zero_fill import select_expression, zero_filled_columns
 
 
 def build_join_sql_for_columns(
@@ -28,10 +26,8 @@ def build_join_sql_for_columns(
     """
     from_lines = build_from_lines(graph, tree)
     _require_columns(graph, tree, columns)
-    selected = ", ".join(
-        f"{quote_identifier(column.table)}.{quote_identifier(column.column)}"
-        for column in columns
-    )
+    zero_filled = zero_filled_columns(graph, tree)
+    selected = ", ".join(select_expression(column, zero_filled) for column in columns)
     return "\n".join([f"SELECT {selected}", *from_lines])
 
 
