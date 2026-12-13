@@ -21,7 +21,15 @@ from brutal_sql.candidates.collisions import (
     find_sentence_collisions,
 )
 from brutal_sql.candidates.model import Candidate, CandidateError
+from brutal_sql.candidates.output_columns import (
+    ZERO_FILLED_SUFFIX,
+    is_zero_filled,
+    mark_zero_filled,
+    plain_output_columns,
+    unmarked_column,
+)
 from brutal_sql.candidates.store import (
+    CANDIDATE_BUILDER_VERSION,
     CANDIDATE_FORMAT_VERSION,
     CandidateStoreError,
     StaleCandidatesError,
@@ -50,6 +58,12 @@ __all__ = [
     "describe_check",
     "drop_duplicate_candidates",
     "find_sentence_collisions",
+    "ZERO_FILLED_SUFFIX",
+    "is_zero_filled",
+    "mark_zero_filled",
+    "plain_output_columns",
+    "unmarked_column",
+    "CANDIDATE_BUILDER_VERSION",
     "CANDIDATE_FORMAT_VERSION",
     "CandidateStoreError",
     "StaleCandidatesError",

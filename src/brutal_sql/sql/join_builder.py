@@ -12,8 +12,9 @@ subquery and its columns are left out of the SELECT.
 Every table is schema-qualified and aliased by its graph name; a mirror table
 becomes a derived table holding only the referenced rows of its physical
 table, and a derived node becomes a subquery that rebuilds its keyed summary
-(derived_select.py). Identifiers are always double-quoted. The same tree always
-gives the same text.
+(derived_select.py). A derived node joined with LEFT has its COUNT column
+selected as COALESCE(..., 0) (zero_fill.py). Identifiers are always
+double-quoted. The same tree always gives the same text.
 """
 
 from collections import deque
@@ -25,6 +26,7 @@ from brutal_sql.graph import (
     JoinType,
     MirrorSource,
     RowFilter,
+    TableColumn,
     TreeEdge,
     edges_below,
     edges_outward,
@@ -32,6 +34,7 @@ from brutal_sql.graph import (
 )
 from brutal_sql.sql.derived_select import build_derived_select
 from brutal_sql.sql.identifiers import SqlBuildError, quote_identifier
+from brutal_sql.sql.zero_fill import select_expression, zero_fill_guards
 
 __all__ = ["SqlBuildError", "build_from_lines", "build_join_sql", "quote_identifier"]
 
@@ -49,7 +52,7 @@ def build_join_sql(graph: Graph, tree: JoinTree) -> str:
     another ANTI or SEMI edge below it.
     """
     from_lines = build_from_lines(graph, tree)
-    return "\n".join([_select_list(graph, output_tables(tree)), *from_lines])
+    return "\n".join([_select_list(graph, tree), *from_lines])
 
 
 def build_from_lines(graph: Graph, tree: JoinTree) -> list[str]:
@@ -158,11 +161,15 @@ def _join_clause(graph: Graph, tree: JoinTree, edge: TreeEdge) -> str:
     return f"{keyword} {source} ON {_join_condition(graph, edge)}"
 
 
-def _select_list(graph: Graph, tables: list[str]) -> str:
-    """Return SELECT with every column of every table as alias.column."""
+def _select_list(graph: Graph, tree: JoinTree) -> str:
+    """Return SELECT with every column of every output table as alias.column.
+
+    A derived node's COUNT joined with LEFT reads COALESCE(..., 0) (zero_fill.py).
+    """
+    zero_filled = zero_fill_guards(graph, tree)
     columns = [
-        f"{quote_identifier(table)}.{quote_identifier(attribute.name)}"
-        for table in tables
+        select_expression(TableColumn(table, attribute.name), zero_filled)
+        for table in output_tables(tree)
         for attribute in graph.get_node(table).attributes
     ]
     return "SELECT " + ", ".join(columns)
