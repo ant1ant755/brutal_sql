@@ -18,7 +18,7 @@ from brutal_sql.sentences import (
     value_slot_phrase,
     value_slot_sentences,
 )
-from brutal_sql.sentences.test_derived_sentences import GRAPH, one_edge_tree
+from brutal_sql.sentences.test_derived import GRAPH, one_edge_tree
 
 COUNT = TableColumn("orders_by_customer", "count_orders")
 

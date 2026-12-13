@@ -13,7 +13,7 @@ from brutal_sql.graph import (
     source_edge_id,
     unique_derived_trees,
 )
-from brutal_sql.sentences.test_derived_sentences import (
+from brutal_sql.sentences.test_derived import (
     GRAPH,
     base_shop,
     edge_to,

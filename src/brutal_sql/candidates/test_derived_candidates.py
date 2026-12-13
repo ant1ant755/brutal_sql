@@ -11,7 +11,7 @@ from brutal_sql.candidates import (
 )
 from brutal_sql.flow import find_all_join_variants
 from brutal_sql.graph import GraphError, JoinType, canonical_key
-from brutal_sql.sentences.test_derived_sentences import (
+from brutal_sql.sentences.test_derived import (
     GRAPH,
     base_shop,
     one_edge_tree,

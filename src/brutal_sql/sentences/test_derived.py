@@ -22,12 +22,14 @@ from brutal_sql.sentences import (
     SkeletonSentenceError,
     attribute_variants,
     derived_column_phrase,
+    derived_edge_phrase,
     derived_items_phrase,
     phrasable_columns,
     skeleton_sentence,
     summary_columns,
     tree_sentences,
 )
+from brutal_sql.sentences.derived import is_derived_table
 
 KEY, MEASURE, TEXT = ColumnRole.KEY, ColumnRole.MEASURE, ColumnRole.TEXT
 VERBS = {
@@ -214,3 +216,20 @@ def test_column_phrase_rejects_wrong_inputs(bad: object) -> None:
 def test_items_phrase_rejects_a_plain_table() -> None:
     with pytest.raises(SkeletonSentenceError, match="not a derived node"):
         derived_items_phrase(GRAPH, "orders")
+
+
+def test_derived_edge_phrase_is_none_for_a_plain_child() -> None:
+    tree = one_edge_tree(GRAPH, "orders")
+    assert derived_edge_phrase(GRAPH, tree, tree.edges[0], "customer") is None
+
+
+def test_derived_edge_phrase_for_a_derived_child() -> None:
+    tree = one_edge_tree(GRAPH, "orders_by_customer", JoinType.LEFT)
+    phrase = derived_edge_phrase(GRAPH, tree, tree.edges[0], "customer")
+    assert phrase == "customer with number of orders, including none"
+
+
+def test_is_derived_table() -> None:
+    assert is_derived_table(GRAPH, "orders_by_customer")
+    assert not is_derived_table(GRAPH, "orders")
+    assert not is_derived_table(GRAPH, "nowhere")

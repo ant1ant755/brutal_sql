@@ -13,6 +13,10 @@ foreign key edge (same join type, same kept side). A derived node the outer
 query selects from (INNER or LEFT, outside any ANTI/SEMI branch) is left
 alone: its COUNT and AGG columns are what the query returns.
 
+A filtering derived node whose own source is INNER-joined to its key table
+along the same foreign key adds nothing (repeats_its_source), so such trees
+are dropped as well.
+
 The plain canonical_key, and so find_all_join_variants and its counts, do
 not change; unique_derived_trees applies this key when candidates are
 planned (candidates/candidate_count.py).
@@ -81,7 +85,10 @@ def unique_derived_trees(graph: Graph, trees: Iterable[JoinTree]) -> list[JoinTr
     Trees with no filtering derived node are kept first in line, so
     customer ANTI orders always wins over customer ANTI orders_by_customer,
     whatever order they come in. Of trees that only map to each other, the
-    first is kept. Raises as derived_canonical_key does.
+    first is kept. A tree whose filtering derived node repeats its own source
+    (repeats_its_source) is dropped too: it is always empty (ANTI) or the
+    same query without the branch (SEMI). Raises as derived_canonical_key
+    does.
     """
     listed = list(trees)
     mapped = [bool(filtering_derived_nodes(graph, tree)) for tree in listed]
@@ -93,12 +100,40 @@ def unique_derived_trees(graph: Graph, trees: Iterable[JoinTree]) -> list[JoinTr
     kept = []
     for tree, is_mapped in zip(listed, mapped):
         if is_mapped:
+            if repeats_its_source(graph, tree):
+                continue
             key = derived_canonical_key(graph, tree)
             if key in seen:
                 continue
             seen.add(key)
         kept.append(tree)
     return kept
+
+
+def repeats_its_source(graph: Graph, tree: JoinTree) -> bool:
+    """True when a filtering derived node's source is INNER-joined on its key.
+
+    customer INNER orders plus customer ANTI orders_by_customer can never
+    return a row: the INNER join already proves the customer has an order,
+    so its summary row exists. With SEMI the branch changes nothing. The
+    source counts only when the tree joins it INNER along the very foreign
+    key the derived node groups by (source_edge_id), between the source and
+    the node's key table; a LEFT join, or a join on another foreign key, is
+    a different query. Raises as filtering_derived_nodes does.
+    """
+    filtering = filtering_derived_nodes(graph, tree)
+    inner_edges = {
+        (edge.edge_id, frozenset((edge.parent_table, edge.child_table)))
+        for edge in tree.edges
+        if edge.join_type is JoinType.INNER
+    }
+    for name in filtering:
+        node = graph.get_node(name)
+        key_table, _ = derived_key_target(graph, node)
+        pair = frozenset((key_table, node.derived_from.source_table))
+        if (source_edge_id(graph, node), pair) in inner_edges:
+            return True
+    return False
 
 
 def _table_key(graph: Graph, table: str, filtering: set[str]) -> str:

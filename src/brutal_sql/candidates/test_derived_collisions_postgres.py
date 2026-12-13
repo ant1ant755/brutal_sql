@@ -2,9 +2,10 @@
 
 The annotated joins_shop is extended with its derived nodes (max_aggs=1) and
 its candidates are built at 4 tables, 2 attribute phrases, 2 group columns
-and 2 aggregates: about 200,000 candidates in about 10 s. At 5 tables the run
-is over 1,000,000 candidates, more than the default max_candidates. Never
-skipped: start the database with `docker compose up -d`.
+and 2 aggregates: 1,061 trees (835 with a derived node) and 184,320
+candidates, in about 10 s. At 5 tables the run is over 1,000,000
+candidates, more than the default max_candidates. Never skipped: start the
+database with `docker compose up -d`.
 """
 
 import pytest
@@ -27,13 +28,15 @@ from brutal_sql.graph import (
     filtering_derived_nodes,
     generate_derived_nodes,
     generate_value_slot_variants,
+    repeats_its_source,
 )
 from brutal_sql.sentences import value_slot_sentences
-from brutal_sql.sentences.test_derived_sentences import one_edge_tree
+from brutal_sql.sentences.test_derived import one_edge_tree
 
 pytestmark = pytest.mark.postgres
 
 MAX_TABLES = 4
+CANDIDATE_COUNT = 184_320
 
 
 @pytest.fixture(scope="module")
@@ -53,7 +56,8 @@ def test_extended_joins_shop_has_no_sentence_collisions(
 ) -> None:
     check = check_candidates(candidates)
     assert check.collision_count == 0, describe_check(check, examples=20)
-    assert len(check.candidates) > 100_000
+    assert check.duplicates_dropped == 0
+    assert len(check.candidates) == CANDIDATE_COUNT
 
 
 def test_derived_candidates_are_built_and_phrased(
@@ -86,6 +90,7 @@ def test_a_filtering_summary_stays_only_when_its_source_is_in_the_tree(
         for name in filtering_derived_nodes(extended, tree):
             source = extended.get_node(name).derived_from.source_table
             assert source in tree.tables, tree
+        assert not repeats_its_source(extended, tree), tree
 
 
 def test_value_slot_sentences_collide_with_nothing(
