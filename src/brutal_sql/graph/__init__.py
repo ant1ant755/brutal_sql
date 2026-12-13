@@ -31,6 +31,13 @@ from brutal_sql.graph.derived_edges import (
     derived_edge_id,
     derived_key_target,
 )
+from brutal_sql.graph.derived_key import (
+    derived_canonical_key,
+    filtering_derived_nodes,
+    repeats_its_source,
+    source_edge_id,
+    unique_derived_trees,
+)
 from brutal_sql.graph.derived_node import build_derived_node, require_derived_source
 from brutal_sql.graph.derived_nodes import (
     DEFAULT_MAX_DERIVED_NODES,
@@ -141,6 +148,11 @@ __all__ = [
     "build_derived_node",
     "derived_edge_id",
     "derived_key_target",
+    "derived_canonical_key",
+    "filtering_derived_nodes",
+    "repeats_its_source",
+    "source_edge_id",
+    "unique_derived_trees",
     "DEFAULT_MAX_DERIVED_NODES",
     "derived_node_sources",
     "generate_derived_nodes",

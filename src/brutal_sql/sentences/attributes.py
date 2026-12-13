@@ -23,7 +23,9 @@ Variants come in a stable order: ``_v0`` is the bare sentence, then every
 single phrase, then pairs, then triples... Within a size the sets follow
 ``itertools.combinations`` over the phrasable columns, which are ordered by
 output table (root first, then breadth-first) and then by column order in the
-table. A variant selects the key columns of every output table, then its own
+table. A variant selects the key columns of every output table, then the
+COUNT and AGG columns of every derived node among them (M4.10: the sentence
+already names those, so they get no phrase of their own), then its own
 attribute columns.
 """
 
@@ -85,7 +87,7 @@ def attribute_variants(
     _require_inputs(graph, tree, sentence, max_attrs)
     columns = phrasable_columns(graph, tree)
     phrases = _phrases_by_column(graph, columns)
-    keys = key_columns(graph, tree)
+    keys = [*key_columns(graph, tree), *summary_columns(graph, tree)]
     chosen_sets = [
         chosen
         for size in range(min(max_attrs, len(columns)) + 1)
@@ -105,8 +107,27 @@ def phrasable_columns(graph: Graph, tree: JoinTree) -> list[TableColumn]:
     """Return the output tables' date, measure, category and text columns.
 
     Ordered by output table (root first), then by column order in the table.
+    A derived node's COUNT and AGG columns are left out: the skeleton sentence
+    already names them ("customer with number of orders"), and every variant
+    selects them (summary_columns).
     """
-    return _output_columns(graph, tree, set(PHRASE_PREPOSITIONS))
+    columns = _output_columns(graph, tree, set(PHRASE_PREPOSITIONS))
+    return [column for column in columns if not _is_derived(graph, column)]
+
+
+def summary_columns(graph: Graph, tree: JoinTree) -> list[TableColumn]:
+    """Return the COUNT and AGG columns of the derived nodes among output tables.
+
+    Every attribute variant selects them, after the key columns. Ordered by
+    output table, then column order. Empty for a tree without derived nodes.
+    """
+    columns = _output_columns(graph, tree, {ColumnRole.MEASURE})
+    return [column for column in columns if _is_derived(graph, column)]
+
+
+def _is_derived(graph: Graph, column: TableColumn) -> bool:
+    """True when column belongs to a derived node."""
+    return graph.get_node(column.table).is_derived
 
 
 def key_columns(graph: Graph, tree: JoinTree) -> list[TableColumn]:

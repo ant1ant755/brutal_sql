@@ -6,12 +6,24 @@ from brutal_sql.sentences.attributes import (
     attribute_variants,
     key_columns,
     phrasable_columns,
+    summary_columns,
+)
+from brutal_sql.sentences.derived import (
+    BLANK,
+    INCLUDING_NONE,
+    OPERATOR_WORDS,
+    SlotPhrase,
+    derived_column_phrase,
+    derived_edge_phrase,
+    derived_items_phrase,
+    value_slot_phrase,
 )
 from brutal_sql.sentences.errors import AggregationPhraseError, AttributePhraseError
 from brutal_sql.sentences.skeleton import (
     SkeletonSentenceError,
     sentence_subjects,
     skeleton_sentence,
+    slotted_sentence,
     tree_sentences,
 )
 from brutal_sql.sentences.templates import (
@@ -26,6 +38,7 @@ from brutal_sql.sentences.templates import (
     phrase_left_branch,
     phrase_table,
 )
+from brutal_sql.sentences.value_slots import ValueSlotSentence, value_slot_sentences
 
 __all__ = [
     "AGGREGATE_WORD",
@@ -36,6 +49,17 @@ __all__ = [
     "attribute_variants",
     "key_columns",
     "phrasable_columns",
+    "summary_columns",
+    "BLANK",
+    "INCLUDING_NONE",
+    "OPERATOR_WORDS",
+    "SlotPhrase",
+    "derived_column_phrase",
+    "derived_edge_phrase",
+    "derived_items_phrase",
+    "value_slot_phrase",
+    "ValueSlotSentence",
+    "value_slot_sentences",
     "EDGE_TEMPLATES",
     "LEFT_BRANCH_TEMPLATE",
     "PASSIVE_SEMI_TEMPLATE",
@@ -49,5 +73,6 @@ __all__ = [
     "phrase_table",
     "sentence_subjects",
     "skeleton_sentence",
+    "slotted_sentence",
     "tree_sentences",
 ]
