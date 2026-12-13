@@ -20,6 +20,10 @@ orders, so the 0 is guarded by the parent's join columns:
     CASE WHEN "orders"."id" IS NOT NULL
     THEN COALESCE("order_items_by_order"."count_order_items", 0)
     END AS "count_order_items"
+
+Inside an aggregation the same expression, without the alias, is what the
+AGG slot aggregates (zero_filled_expression), so AVG over a LEFT-joined count
+counts a customer with no orders as 0 instead of skipping it.
 """
 
 from collections.abc import Mapping, Set
@@ -115,7 +119,24 @@ def select_expression(
 
     zero_filled is a set of columns, or the zero_fill_guards mapping; a
     guarded column reads CASE WHEN <guards> IS NOT NULL THEN COALESCE(...)
-    END. Raises SqlBuildError if column is not a TableColumn.
+    END. A zero-filled column keeps its name with AS "column". Raises
+    SqlBuildError if column is not a TableColumn.
+    """
+    expression = zero_filled_expression(column, zero_filled)
+    if column not in zero_filled:
+        return expression
+    return f"{expression} AS {quote_identifier(column.column)}"
+
+
+def zero_filled_expression(
+    column: TableColumn, zero_filled: Set[TableColumn] | ZeroFillGuards
+) -> str:
+    """Return the column's value expression, without an alias.
+
+    "table"."column" for a column not in zero_filled, else COALESCE(..., 0),
+    guarded by CASE WHEN as select_expression describes. An aggregate wraps
+    it, e.g. AVG(COALESCE("orders_by_customer"."count_orders", 0)). Raises
+    SqlBuildError if column is not a TableColumn.
     """
     if not isinstance(column, TableColumn):
         raise SqlBuildError(f"not a TableColumn: {column!r}")
@@ -127,7 +148,7 @@ def select_expression(
     if guards:
         present = " AND ".join(f"{_qualified(guard)} IS NOT NULL" for guard in guards)
         filled = f"CASE WHEN {present} THEN {filled} END"
-    return f"{filled} AS {quote_identifier(column.column)}"
+    return filled
 
 
 def _qualified(column: TableColumn) -> str:
