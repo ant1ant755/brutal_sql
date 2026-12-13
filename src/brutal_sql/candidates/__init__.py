@@ -9,6 +9,7 @@ from brutal_sql.candidates.builder import (
 from brutal_sql.candidates.candidate_count import (
     Caps,
     PlannedTree,
+    candidate_trees,
     plain_candidate_count,
     plan_candidates,
 )
@@ -44,6 +45,7 @@ from brutal_sql.candidates.store import (
 __all__ = [
     "Caps",
     "PlannedTree",
+    "candidate_trees",
     "plain_candidate_count",
     "plan_candidates",
     "Candidate",

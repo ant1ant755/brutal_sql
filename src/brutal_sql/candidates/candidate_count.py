@@ -11,6 +11,9 @@ shapes than the bound). This module counts what build_candidates makes:
 * aggregation candidates of a tree: its aggregation shapes, generated tree by
   tree and kept for the build.
 
+The trees are candidate_trees: the join variants, less the duplicate and the
+not yet buildable trees of derived nodes (M4.10).
+
 The plain counts are checked first. Shapes are then generated one tree at a
 time with a running total, and the count stops with CandidateLimitError as
 soon as it passes max_candidates, so a run over the cap does no more work than
@@ -24,7 +27,7 @@ from brutal_sql.flow.aggregation_shapes import NamedShape, generate_aggregation_
 from brutal_sql.flow.join_trees import find_all_join_variants
 from brutal_sql.flow.schema_aggregation_shapes import CandidateLimitError
 from brutal_sql.flow.size_estimate import require_max_candidates
-from brutal_sql.graph import Graph, JoinTree
+from brutal_sql.graph import Graph, JoinTree, derived_nodes_in, unique_derived_trees
 from brutal_sql.graph.group_by_sets import require_cap
 from brutal_sql.sentences import phrasable_columns, sentence_subjects
 
@@ -69,7 +72,7 @@ def plan_candidates(graph: Graph, caps: Caps) -> list[PlannedTree]:
     cap or max_candidates.
     """
     _require_caps(caps)
-    trees = find_all_join_variants(graph, caps.max_tables)
+    trees = candidate_trees(graph, caps.max_tables)
     plain_counts = [plain_candidate_count(graph, t, caps.max_attrs) for t in trees]
     total = sum(plain_counts)
     _require_within(total, caps)
@@ -82,6 +85,33 @@ def plan_candidates(graph: Graph, caps: Caps) -> list[PlannedTree]:
         _require_within(total, caps)
         planned.append(PlannedTree(tree, plain_count, shapes))
     return planned
+
+
+def candidate_trees(graph: Graph, max_tables: int) -> list[JoinTree]:
+    """Return the join trees candidates are built from, in a stable order.
+
+    These are find_all_join_variants(graph, max_tables), except on a graph
+    extended with derived nodes (M4.10):
+
+    * a tree whose derived node only filters (inside an ANTI or SEMI branch)
+      is dropped when it reads the same as another tree; customer ANTI
+      orders_by_customer is customer ANTI orders (unique_derived_trees);
+    * a tree holding a derived node with AGG slots is left out: its SQL keeps
+      the node's {aggN} markers, which a plain candidate cannot hold and
+      build_aggregation_sql refuses, until slots are named apart (M5).
+
+    On a graph without derived nodes the trees are exactly
+    find_all_join_variants(graph, max_tables). Raises GraphError for a
+    max_tables that is not a positive integer.
+    """
+    trees = unique_derived_trees(graph, find_all_join_variants(graph, max_tables))
+    return [tree for tree in trees if not _has_derived_agg_slots(graph, tree)]
+
+
+def _has_derived_agg_slots(graph: Graph, tree: JoinTree) -> bool:
+    """True when a derived node of tree has AGG slots."""
+    nodes = derived_nodes_in(graph, tree.tables)
+    return any(node.derived_from.agg_slots for node in nodes)
 
 
 def _require_caps(caps: Caps) -> None:

@@ -1,12 +1,16 @@
 """Build every candidate of a schema: plain join and aggregation candidates.
 
-For each join tree of 1 to max_tables tables (M1), in a stable order:
+For each join tree of 1 to max_tables tables (M1, see candidate_trees), in a
+stable order:
 
 * plain join candidates: each sentence of the tree (one per subject, M3.03)
   times each attribute variant (M3.05). The variant picks the columns the
   SQL selects; the tree and its joins are the same for every subject. A
   derived node's COUNT joined with LEFT is marked zero-filled in
   output_columns (output_columns.py);
+* derived nodes (M4) are built only when graph is extended with them
+  (generate_derived_nodes); the base graph gives the same candidates as
+  before. Their sentences come from sentences/derived.py;
 * aggregation candidates: each aggregation shape of the tree (M2.07) with
   its sentence (M3.06) and SQL template (M2.08). No attribute variants: the
   columns of an aggregation are its group columns and aggregates.
