@@ -13,6 +13,12 @@ from brutal_sql.sql.join_builder import (
     build_join_sql,
     quote_identifier,
 )
+from brutal_sql.sql.value_slot_sql import (
+    FilledQuery,
+    ValueSlotTemplate,
+    build_value_slot_sql,
+    fill_value_slots,
+)
 from brutal_sql.sql.zero_fill import (
     select_expression,
     zero_fill_guards,
@@ -22,6 +28,10 @@ from brutal_sql.sql.zero_fill import (
 
 __all__ = [
     "AGG_FUNCTIONS",
+    "FilledQuery",
+    "ValueSlotTemplate",
+    "build_value_slot_sql",
+    "fill_value_slots",
     "SqlBuildError",
     "build_aggregation_sql",
     "build_derived_select",
