@@ -125,16 +125,6 @@ from brutal_sql.graph.value_slot import (
 )
 
 __all__ = [
-    "OPERATORS",
-    "ValueSlot",
-    "ValueSlotError",
-    "ValueSlotVariant",
-    "ValueType",
-    "generate_value_slot_variants",
-    "is_value_of",
-    "semi_edges_to_derived_nodes",
-    "value_slot_columns",
-    "value_slot_variants",
     "AGGREGATION_FORMAT_VERSION",
     "aggregation_shapes_from_json",
     "aggregation_shapes_to_json",
@@ -221,4 +211,14 @@ __all__ = [
     "physical_table_for",
     "reroot_tree",
     "validate_ontology",
+    "OPERATORS",
+    "ValueSlot",
+    "ValueSlotError",
+    "ValueSlotVariant",
+    "ValueType",
+    "generate_value_slot_variants",
+    "is_value_of",
+    "semi_edges_to_derived_nodes",
+    "value_slot_columns",
+    "value_slot_variants",
 ]

@@ -72,6 +72,9 @@ def build_from_lines(
 
     exists_conditions maps the child table of an outer SEMI edge to extra
     SQL conditions, each ANDed after the join condition inside its EXISTS.
+    They are trusted SQL written verbatim: build them from quoted identifiers
+    and slot markers only, never from user text (values go in as bound
+    parameters, see value_slot_sql.py).
     Checks the tree against the graph first and raises as build_join_sql
     does; raises SqlBuildError if exists_conditions names any other table.
     """

@@ -78,7 +78,7 @@ def test_every_allowed_operator_is_filled(operator: str) -> None:
 
 @pytest.mark.parametrize("operator", ["!=", "LIKE", "> 1 OR 1=1 --", 1, None])
 def test_an_operator_not_in_the_list_is_rejected(operator: object) -> None:
-    with pytest.raises(SqlBuildError, match="op1 operator must be one of"):
+    with pytest.raises(SqlBuildError, match="op1 operator is not allowed"):
         fill_value_slots(count_template(), {"op1": operator, "value1": 2})
 
 
@@ -86,8 +86,17 @@ def test_an_operator_the_slot_does_not_allow_is_rejected() -> None:
     equals_only = ValueSlot("value1", COUNT_COLUMN, operators=("=",))
     template = replace(count_template(), value_slots=(equals_only,))
     assert fill_value_slots(template, {"op1": "=", "value1": 2}).parameters
-    with pytest.raises(SqlBuildError, match="must be one of =, got '>'"):
+    with pytest.raises(SqlBuildError, match="must be one of =$"):
         fill_value_slots(template, {"op1": ">", "value1": 2})
+
+
+def test_a_rejected_operator_is_not_repeated_in_the_message() -> None:
+    operator = "> 1 OR name='secret'"
+    with pytest.raises(SqlBuildError) as caught:
+        fill_value_slots(count_template(), {"op1": operator, "value1": 2})
+    message = str(caught.value)
+    assert "secret" not in message, "the message must not echo the operator"
+    assert "OR" not in message, "the message must not echo the operator"
 
 
 @pytest.mark.parametrize("value", ["3", "1; DROP TABLE customer", True, None, 2j])
@@ -103,7 +112,7 @@ def test_a_value_of_the_wrong_type_is_rejected(value: object) -> None:
         ({"op1": ">"}, "no entry for slot.*value1"),
         ({"value1": 3}, "no entry for slot.*op1"),
         ({}, "no entry"),
-        ({"op1": ">", "value1": 3, "value2": 4}, "template has no slot.*value2"),
+        ({"op1": ">", "value1": 3, "value2": 4}, "1 entry.*lacks.*op1, value1$"),
     ],
 )
 def test_a_missing_or_extra_slot_is_rejected(values: dict, message: str) -> None:
@@ -114,8 +123,19 @@ def test_a_missing_or_extra_slot_is_rejected(values: dict, message: str) -> None
 def test_fill_needs_a_template_and_a_mapping() -> None:
     with pytest.raises(SqlBuildError, match="not a ValueSlotTemplate"):
         fill_value_slots(count_template().sql, {"op1": ">", "value1": 3})
-    with pytest.raises(SqlBuildError, match="must be a mapping"):
+    with pytest.raises(SqlBuildError, match="must be a mapping, got a list"):
         fill_value_slots(count_template(), [("op1", ">")])
+
+
+def test_a_non_mapping_or_unknown_key_is_not_repeated_in_the_message() -> None:
+    secret = "hunter2-value"
+    with pytest.raises(SqlBuildError) as caught:
+        fill_value_slots(count_template(), [("value1", secret)])
+    assert secret not in str(caught.value), "the message must not echo the input"
+    values = {"op1": ">", "value1": 3, secret: 4}
+    with pytest.raises(SqlBuildError) as caught:
+        fill_value_slots(count_template(), values)
+    assert secret not in str(caught.value), "the message must not echo a key"
 
 
 def test_a_text_value_with_quotes_never_reaches_the_sql() -> None:

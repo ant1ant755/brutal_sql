@@ -62,7 +62,11 @@ class ValueSlotTemplate:
 
 @dataclass(frozen=True)
 class FilledQuery:
-    """SQL with bound-parameter placeholders, and the values to bind."""
+    """SQL with bound-parameter placeholders, and the values to bind.
+
+    parameters is a plain dict because the driver takes one; treat it as
+    read-only.
+    """
 
     sql: str
     parameters: dict[str, object] = field(default_factory=dict)
@@ -96,7 +100,8 @@ def fill_value_slots(
     """Return the template's SQL with operators filled and values as parameters.
 
     values maps each opN to an operator and each valueN to a value, e.g.
-    {"op1": ">", "value1": 3}. Raises SqlBuildError if a slot has no entry,
+    {"op1": ">", "value1": 3}. Error messages never repeat a given operator,
+    value or key. Raises SqlBuildError if a slot has no entry,
     values names a slot the template lacks, an operator is not allowed for its
     slot, or a value does not have its slot's type.
     """
@@ -132,7 +137,7 @@ def _require_exact_keys(
 ) -> None:
     """Raise SqlBuildError unless values has exactly the template's slot ids."""
     if not isinstance(values, Mapping):
-        raise SqlBuildError(f"values must be a mapping, got {values!r}")
+        raise SqlBuildError(f"values must be a mapping, got a {type(values).__name__}")
     expected = {
         slot_id
         for slot in template.value_slots
@@ -141,17 +146,23 @@ def _require_exact_keys(
     missing = sorted(expected - set(values))
     if missing:
         raise SqlBuildError(f"no entry for slot(s) {', '.join(missing)}")
-    unknown = sorted(str(key) for key in set(values) - expected)
+    unknown = set(values) - expected
     if unknown:
-        raise SqlBuildError(f"template has no slot(s) {', '.join(unknown)}")
+        raise SqlBuildError(
+            f"values has {len(unknown)} entry(ies) the template lacks; its slots "
+            f"are {', '.join(sorted(expected))}"
+        )
 
 
 def _require_operator(slot: ValueSlot, operator: object) -> None:
-    """Raise SqlBuildError unless operator is one the slot allows."""
+    """Raise SqlBuildError unless operator is one the slot allows.
+
+    The message lists the allowed operators, never the given text.
+    """
     if type(operator) is not str or operator not in slot.operators:
         raise SqlBuildError(
-            f"slot {slot.operator_slot_id} operator must be one of "
-            f"{', '.join(slot.operators)}, got {operator!r}"
+            f"slot {slot.operator_slot_id} operator is not allowed; it must be "
+            f"one of {', '.join(slot.operators)}"
         )
 
 
