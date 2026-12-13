@@ -109,6 +109,20 @@ from brutal_sql.graph.spanning_trees import (
     find_spanning_trees,
     foreign_keys_within,
 )
+from brutal_sql.graph.value_filters import (
+    ValueSlotVariant,
+    generate_value_slot_variants,
+    semi_edges_to_derived_nodes,
+    value_slot_columns,
+    value_slot_variants,
+)
+from brutal_sql.graph.value_slot import (
+    OPERATORS,
+    ValueSlot,
+    ValueSlotError,
+    ValueType,
+    is_value_of,
+)
 
 __all__ = [
     "AGGREGATION_FORMAT_VERSION",
@@ -197,4 +211,14 @@ __all__ = [
     "physical_table_for",
     "reroot_tree",
     "validate_ontology",
+    "OPERATORS",
+    "ValueSlot",
+    "ValueSlotError",
+    "ValueSlotVariant",
+    "ValueType",
+    "generate_value_slot_variants",
+    "is_value_of",
+    "semi_edges_to_derived_nodes",
+    "value_slot_columns",
+    "value_slot_variants",
 ]

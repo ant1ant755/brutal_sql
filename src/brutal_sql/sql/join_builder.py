@@ -8,7 +8,8 @@ LEFT JOIN (orders JOIN order_items ON ...) ON ... An ANTI edge keeps the
 parent rows with no match: WHERE NOT EXISTS (SELECT 1 FROM child JOIN its
 branch ... WHERE ...); a SEMI edge keeps the parent rows with at least one
 match, each once: WHERE EXISTS (...). The child's whole branch lives in the
-subquery and its columns are left out of the SELECT.
+subquery and its columns are left out of the SELECT. Extra conditions can be
+ANDed inside a SEMI edge's EXISTS (exists_conditions; value slots use it).
 Every table is schema-qualified and aliased by its graph name; a mirror table
 becomes a derived table holding only the referenced rows of its physical
 table, and a derived node becomes a subquery that rebuilds its keyed summary
@@ -18,6 +19,7 @@ double-quoted. The same tree always gives the same text.
 """
 
 from collections import deque
+from collections.abc import Mapping, Sequence
 
 from brutal_sql.graph import (
     EntityNode,
@@ -42,8 +44,16 @@ JOIN_KEYWORDS = {JoinType.INNER: "JOIN", JoinType.LEFT: "LEFT JOIN"}
 FILTER_KEYWORDS = {JoinType.ANTI: "NOT EXISTS", JoinType.SEMI: "EXISTS"}
 
 
-def build_join_sql(graph: Graph, tree: JoinTree) -> str:
+ExistsConditions = Mapping[str, Sequence[str]]
+
+
+def build_join_sql(
+    graph: Graph, tree: JoinTree, *, exists_conditions: ExistsConditions | None = None
+) -> str:
     """Return the SELECT for a join tree of graph (INNER, LEFT, ANTI, SEMI edges).
+
+    exists_conditions adds conditions inside a SEMI edge's EXISTS subquery,
+    keyed by the edge's child table (see build_from_lines).
 
     The tree is checked against the graph first, so an edge that is not in the
     graph raises JoinTreeError before any SQL is built. Raises SqlBuildError
@@ -51,23 +61,35 @@ def build_join_sql(graph: Graph, tree: JoinTree) -> str:
     ANTI or SEMI edge inside a bracketed branch, or an ANTI or SEMI edge with
     another ANTI or SEMI edge below it.
     """
-    from_lines = build_from_lines(graph, tree)
+    from_lines = build_from_lines(graph, tree, exists_conditions=exists_conditions)
     return "\n".join([_select_list(graph, tree), *from_lines])
 
 
-def build_from_lines(graph: Graph, tree: JoinTree) -> list[str]:
+def build_from_lines(
+    graph: Graph, tree: JoinTree, *, exists_conditions: ExistsConditions | None = None
+) -> list[str]:
     """Return the FROM, JOIN and WHERE (NOT) EXISTS lines of a join tree's SELECT.
 
-    Checks the tree against the graph first and raises as build_join_sql does.
+    exists_conditions maps the child table of an outer SEMI edge to extra
+    SQL conditions, each ANDed after the join condition inside its EXISTS.
+    They are trusted SQL written verbatim: build them from quoted identifiers
+    and slot markers only, never from user text (values go in as bound
+    parameters, see value_slot_sql.py).
+    Checks the tree against the graph first and raises as build_join_sql
+    does; raises SqlBuildError if exists_conditions names any other table.
     """
     if not isinstance(tree, JoinTree):
         raise SqlBuildError(f"not a JoinTree: {tree!r}")
     JoinTree(tree.root, tree.tables, tree.edges, graph=graph)
+    extra = _checked_exists_conditions(tree, exists_conditions or {})
     lines = [
         f"FROM {_source(graph, tree.root)}",
         *_join_clauses(graph, tree, tree.root),
     ]
-    conditions = [_subquery(graph, tree, edge) for edge in _filter_edges(tree)]
+    conditions = [
+        _subquery(graph, tree, edge, extra.get(edge.child_table, ()))
+        for edge in _filter_edges(tree)
+    ]
     if conditions:
         lines.append("WHERE " + " AND ".join(conditions))
     return lines
@@ -83,13 +105,33 @@ def _filter_edges(tree: JoinTree) -> list[TreeEdge]:
     ]
 
 
-def _subquery(graph: Graph, tree: JoinTree, edge: TreeEdge) -> str:
+def _checked_exists_conditions(
+    tree: JoinTree, exists_conditions: ExistsConditions
+) -> ExistsConditions:
+    """Return exists_conditions; raise unless each key is an outer SEMI child."""
+    semi_children = {
+        edge.child_table
+        for edge in _filter_edges(tree)
+        if edge.join_type is JoinType.SEMI
+    }
+    for table in exists_conditions:
+        if table not in semi_children:
+            raise SqlBuildError(
+                f"{table!r} is not the child of a SEMI edge in the outer query"
+            )
+    return exists_conditions
+
+
+def _subquery(
+    graph: Graph, tree: JoinTree, edge: TreeEdge, extra: Sequence[str] = ()
+) -> str:
     """Return [NOT] EXISTS (SELECT 1 FROM child [JOIN branch...] WHERE condition).
 
     ANTI gives NOT EXISTS, SEMI gives EXISTS. The child's whole branch is
     joined inside the subquery, so nothing below it is joined in the outer
     query; EXISTS also keeps each parent row once. NOT EXISTS, never NOT IN:
-    one NULL in a NOT IN list makes it match nothing. Raises SqlBuildError for
+    one NULL in a NOT IN list makes it match nothing. Each extra condition is
+    ANDed after the join condition. Raises SqlBuildError for
     an edge inside a bracketed LEFT branch or a filter edge inside the branch.
     """
     kind = edge.join_type.name
@@ -108,7 +150,8 @@ def _subquery(graph: Graph, tree: JoinTree, edge: TreeEdge) -> str:
     branch = _join_clauses(graph, tree, edge.child_table)
     source = " ".join([_source(graph, edge.child_table), *branch])
     keyword = FILTER_KEYWORDS[edge.join_type]
-    return f"{keyword} (SELECT 1 FROM {source} WHERE {_join_condition(graph, edge)})"
+    condition = " AND ".join([_join_condition(graph, edge), *extra])
+    return f"{keyword} (SELECT 1 FROM {source} WHERE {condition})"
 
 
 def _inside_wrapped_branch(tree: JoinTree, edge: TreeEdge) -> bool:
