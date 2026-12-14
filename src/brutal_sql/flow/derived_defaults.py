@@ -10,8 +10,9 @@ more trees than the base graph, so it has its own defaults:
   2 attribute phrases, 2 group columns and 2 aggregates.
 
 On joins_shop, the base DEFAULT_CAPS (5 tables) over the extended graph give
-1,061,591 candidates, over MAX_CANDIDATES; DERIVED_DEFAULT_CAPS give
-184,320. The base pipeline's DEFAULT_CAPS are unchanged.
+1,024,890 candidates, over MAX_CANDIDATES; DERIVED_DEFAULT_CAPS give
+179,274. Both counts are after candidate_trees drops the trees where a
+summary contradicts its source (ANT-90). The base pipeline's DEFAULT_CAPS are unchanged.
 """
 
 from brutal_sql.candidates import Caps

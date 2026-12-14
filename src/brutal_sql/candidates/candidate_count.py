@@ -13,7 +13,7 @@ shapes than the bound). This module counts what build_candidates makes:
 
 The trees are candidate_trees: the join variants, less the duplicate and the
 not yet buildable trees of derived nodes (M4.10), and the trees that can
-never return a row (ANT-90).
+never return a joined row (ANT-90).
 
 The plain counts are checked first. Shapes are then generated one tree at a
 time with a running total, and the count stops with CandidateLimitError as
@@ -106,9 +106,10 @@ def candidate_trees(graph: Graph, max_tables: int) -> list[JoinTree]:
     * a tree holding a derived node with AGG slots is left out: its SQL keeps
       the node's {aggN} markers, which a plain candidate cannot hold and
       build_aggregation_sql refuses, until slots are named apart (M5);
-    * a tree where a derived node and its own source need opposite rows can
-      never return a row and is dropped; customer INNER orders_by_customer
-      ANTI orders (contradicts_its_source, ANT-90).
+    * a tree where a derived node and its own source need opposite rows is
+      dropped: its join never returns a row, and an ungrouped COUNT or SUM
+      over it only gives a constant 0 or NULL; customer INNER
+      orders_by_customer ANTI orders (contradicts_its_source, ANT-90).
 
     On a graph without derived nodes the trees are exactly
     find_all_join_variants(graph, max_tables). Raises GraphError for a

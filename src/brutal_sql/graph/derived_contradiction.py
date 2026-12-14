@@ -1,10 +1,12 @@
-"""Trees that can never return a row: a summary and its source disagree (ANT-90).
+"""Trees whose join is always empty: a summary and its source disagree (ANT-90).
 
 A derived node D summarises source S grouped by S's foreign key k to table
 P, so D has a row for a P row exactly when S has a row pointing at it. When
 the same tree also joins S to P along k, the two joins must agree: if one
 needs an S row for P (INNER or SEMI) and the other needs none (ANTI), no row
 can pass. customer INNER orders_by_customer ANTI orders is always empty.
+An ungrouped COUNT or SUM over such a join still gives one row, but only a
+constant 0 or NULL, so these trees carry no information either way.
 
 An ANTI-joined source must add no condition below it: customer ANTI
 (orders INNER order_items) only asks for no order with items. A join below
@@ -31,7 +33,7 @@ MATCHING = (JoinType.INNER, JoinType.SEMI)
 def contradicts_its_source(graph: Graph, tree: JoinTree) -> bool:
     """True when a derived node of tree and its own source need opposite rows.
 
-    Such a tree can never return a row (module docstring). A tree without a
+    The join of such a tree never returns a row (module docstring). A tree without a
     derived node, or whose source is absent or LEFT-joined, is never one.
     Raises JoinTreeError if graph is not a Graph or tree is not a JoinTree,
     and NodeNotFoundError for a table not in graph.
