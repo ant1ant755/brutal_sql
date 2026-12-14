@@ -12,11 +12,10 @@ M4 candidate is run once, wrapped in LIMIT 1 (see test_derived_probes):
 
 Coverage rows are inserted inside the test's transaction and rolled back,
 as in M1.31, so the base seed and the tests that pin it stay as they are:
-the M1.31 rows plus SEED_GAP_ROWS below. With them, the only empty
-candidates are the structurally empty ones (test_contradicting_trees): a
-summary and its own source joined with opposite needs. Those return no row
-on any data; dropping them from candidate_trees changes the pinned
-CANDIDATE_COUNT of an existing test and waits for approval.
+the M1.31 rows plus SEED_GAP_ROWS below. With them, no new candidate is
+empty. The trees that return no row on any data (a summary and its own
+source joined with opposite needs, contradicts_its_source) are dropped by
+candidate_trees, and their value-slot variants are not probed.
 
 Seed rows added for the derived trees (and the trees they serve):
 
@@ -75,17 +74,9 @@ SEED_GAP_ROWS = [
 
 BASE_SEED_GAPS = 15
 """Trees and value-slot variants empty with only the M1.31 rows, not structural."""
-STRUCTURAL_TREES = 69
-"""Candidate trees where a summary and its own source disagree."""
-STRUCTURAL_CANDIDATES = 4_523
-"""Candidates on those trees that return no row, of the 5,046 built on them.
-
-The others are aggregations without GROUP BY, which give one row of NULLs or
-zeros. Dropping the 69 trees in candidate_trees would take the extended
-joins_shop from 184,320 candidates to 179,274.
-"""
-STRUCTURAL_VALUE_SLOTS = 110
-"""Value-slot variants on such trees, also always empty."""
+NEW_CANDIDATES = 139_734
+"""Candidates on derived trees: 144,780 before the 69 always-empty trees
+(5,046 candidates) were dropped, taking joins_shop from 184,320 to 179,274."""
 
 
 class RunOutcome(NamedTuple):
@@ -203,26 +194,17 @@ def structural_keys(graph: Graph, probes: list[Probe]) -> set[str]:
     return {key for key in keys if is_always_empty(graph, by_key[key])}
 
 
-def test_only_structurally_empty_candidates_return_no_row(
-    extended: Graph, outcome: RunOutcome
-) -> None:
-    empty = {probe.tree_key for probe in outcome.empty}
-    structural = structural_keys(extended, outcome.probes)
-    assert sorted(empty - structural) == [], "\n".join(sorted(empty - structural))
-    assert structural <= empty
+def test_no_new_candidate_returns_no_row(outcome: RunOutcome) -> None:
+    labels = [probe.label for probe in outcome.empty]
+    assert labels == [], f"{len(labels)} empty:\n" + "\n".join(labels[:20])
 
 
-def test_the_structurally_empty_candidates_are_counted(
+def test_the_always_empty_trees_are_not_probed(
     extended: Graph, outcome: RunOutcome
 ) -> None:
-    structural = structural_keys(extended, outcome.probes)
     candidates = [p for p in outcome.probes if is_candidate(p)]
-    trees = {p.tree_key for p in candidates} & structural
-    empty = [p for p in outcome.empty if is_candidate(p)]
-    on_trees = [p for p in candidates if p.tree_key in trees]
-    assert (len(candidates), len(on_trees)) == (144_780, 5_046)
-    assert (len(trees), len(empty)) == (STRUCTURAL_TREES, STRUCTURAL_CANDIDATES)
-    assert len(outcome.empty) - len(empty) == STRUCTURAL_VALUE_SLOTS
+    assert len(candidates) == NEW_CANDIDATES
+    assert structural_keys(extended, outcome.probes) == set()
 
 
 def is_candidate(probe: Probe) -> bool:

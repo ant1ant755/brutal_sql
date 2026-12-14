@@ -20,6 +20,7 @@ from brutal_sql.graph import (
     Graph,
     JoinTree,
     RecursiveDirection,
+    contradicts_its_source,
     generate_value_slot_variants,
     has_derived_node,
 )
@@ -116,10 +117,12 @@ def deferred_probes(graph: Graph, max_tables: int) -> list[Probe]:
 def new_candidate_probes(graph: Graph, caps: tuple) -> list[Probe]:
     """Every new candidate: derived candidates, value slots, recursive.
 
-    Value-slot variants come from every derived join tree: a filter on a
-    summary is new even where the plain tree reads as its source's.
+    Value-slot variants come from every derived join tree that can return a
+    row: a filter on a summary is new even where the plain tree reads as its
+    source's, but not where the summary contradicts its source.
     """
-    trees = derived_trees(graph, find_all_join_variants(graph, caps[0]))
+    every = derived_trees(graph, find_all_join_variants(graph, caps[0]))
+    trees = [tree for tree in every if not contradicts_its_source(graph, tree)]
     return (
         candidate_probes(graph, caps)
         + value_slot_probes(graph, trees)

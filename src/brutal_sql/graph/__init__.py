@@ -26,6 +26,7 @@ from brutal_sql.graph.count_items import (
     count_item_sets,
     count_items,
 )
+from brutal_sql.graph.derived_contradiction import contradicts_its_source
 from brutal_sql.graph.derived_edges import (
     add_derived_node_edges,
     derived_edge_id,
@@ -151,6 +152,7 @@ __all__ = [
     "derived_canonical_key",
     "filtering_derived_nodes",
     "repeats_its_source",
+    "contradicts_its_source",
     "source_edge_id",
     "unique_derived_trees",
     "DEFAULT_MAX_DERIVED_NODES",

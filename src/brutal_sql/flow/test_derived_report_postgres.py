@@ -149,7 +149,7 @@ def test_the_estimate_is_at_least_the_planned_candidates(extended: Graph) -> Non
         planned[len(each.tree.tables)] += each.plain_count + len(each.shapes)
     estimate = estimate_candidates(extended, MAX_TABLES, MAX_GROUPBY, MAX_AGGS)
     assert all(row.total >= planned[row.tables] for row in estimate)
-    assert sum(planned.values()) == 184_320
+    assert sum(planned.values()) == 179_274
 
 
 def test_the_derived_default_caps_keep_joins_shop_under_max_candidates(
@@ -172,7 +172,7 @@ def test_the_base_default_caps_are_refused_on_the_extended_graph(
 
 
 def test_a_cap_one_under_the_planned_count_is_refused(extended: Graph) -> None:
-    caps = Caps(MAX_TABLES, MAX_ATTRS, MAX_GROUPBY, MAX_AGGS, 184_319)
+    caps = Caps(MAX_TABLES, MAX_ATTRS, MAX_GROUPBY, MAX_AGGS, 179_273)
     with pytest.raises(CandidateLimitError):
         plan_candidates(extended, caps)
 

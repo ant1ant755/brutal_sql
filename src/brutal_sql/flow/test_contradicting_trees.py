@@ -13,15 +13,22 @@ needs nothing, so it never contradicts. P must sit in the part of the tree
 that has to match (reached from the root through INNER and SEMI edges only);
 inside an ANTI or LEFT branch a contradiction only empties the branch.
 
-This is a test-only rule, written to list the always-empty candidates. The
-generator does not drop these trees yet: doing so changes the pinned
-CANDIDATE_COUNT of candidates/test_derived_collisions_postgres.py, which
-needs approval.
+This is the test-only reference for the rule, written apart from the
+production contradicts_its_source (graph/derived_contradiction.py) that
+candidate_trees uses to drop these trees; the two must agree on every tree.
 """
 
+from brutal_sql.flow.join_trees import find_all_join_variants
 from brutal_sql.flow.test_aggregation_report_postgres import graph_edge
 from brutal_sql.flow.test_derived_brute_force import referencing_side
-from brutal_sql.graph import EdgeType, Graph, JoinTree, JoinType, TreeEdge
+from brutal_sql.graph import (
+    EdgeType,
+    Graph,
+    JoinTree,
+    JoinType,
+    TreeEdge,
+    contradicts_its_source,
+)
 from brutal_sql.sentences.test_derived import GRAPH, edge_to, one_edge_tree
 
 MATCHING = (JoinType.INNER, JoinType.SEMI)
@@ -152,3 +159,11 @@ def test_anti_source_with_a_subtree_is_not_empty() -> None:
 def test_a_tree_without_its_source_is_not_empty() -> None:
     assert not is_always_empty(GRAPH, one_edge_tree(GRAPH, SUMMARY))
     assert not is_always_empty(GRAPH, one_edge_tree(GRAPH, ORDERS, JoinType.ANTI))
+
+
+def test_the_reference_agrees_with_contradicts_its_source() -> None:
+    trees = find_all_join_variants(GRAPH, 4)
+    reference = [is_always_empty(GRAPH, tree) for tree in trees]
+    production = [contradicts_its_source(GRAPH, tree) for tree in trees]
+    assert reference == production
+    assert sum(production) > 0
