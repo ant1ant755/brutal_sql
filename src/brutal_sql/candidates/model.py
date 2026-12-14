@@ -2,23 +2,30 @@
 
 A candidate is one entry of the universe the question is matched against. A
 plain join candidate is a join tree read from one subject with one attribute
-variant; its SQL has no slots and its shape id is empty. An aggregation
-candidate is one aggregation shape; its SQL keeps each AGG slot as {aggN}
-until the question picks the function (M5).
+variant; its shape id is empty. An aggregation candidate is one aggregation
+shape. Their SQL keeps each AGG slot as {aggN} until the question picks the
+function (M5); a plain candidate has AGG slots only from a derived node's
+summary (ANT-117).
 
-The record checks itself when it is made: every text field is filled in, the
-slots listed are exactly the {aggN} markers in the SQL, and only an
-aggregation candidate (one with a shape id) has slots.
+A value-slot candidate (pattern 7 or 16, ANT-117) also holds value slots:
+its SQL compares a column with {opN} {valueN}, and value_slots says which
+column, value type and operator each one takes. The value is always sent as
+a bound parameter (candidates/filling.py).
+
+The record checks itself when it is made: every text field is filled in,
+slots lists exactly the {aggN} markers and the value slot ids of the SQL,
+and the value slots match the SQL's {opN}/{valueN} markers.
 """
 
 import re
 from dataclasses import dataclass
 
-from brutal_sql.graph import GraphError
+from brutal_sql.graph import GraphError, ValueSlot
+from brutal_sql.sql import SqlBuildError, ValueSlotTemplate
 from brutal_sql.sql.aggregation_builder import SLOT_PATTERN
 
-SLOT_NAME = re.compile(r"agg[1-9][0-9]*")
-"""The slot names known so far: AGG slots. Value slots come in M5."""
+SLOT_NAME = re.compile(r"(?:agg|value)[1-9][0-9]*")
+"""The slot names: AGG slots (agg1, ...) and value slots (value1, ...)."""
 
 
 class CandidateError(GraphError):
@@ -32,9 +39,10 @@ class Candidate:
     candidate_id is built from the tree key, the shape id or attribute
     variant, and the subject, e.g. "customer+orders[...]/v2/r:customer".
     shape_id is "" for a plain join candidate. output_columns names the
-    SELECT's columns: "table.column" or an alias such as "agg1". Raises
-    CandidateError if a field is empty or has the wrong type, a slot is not a
-    known slot name, or the slots do not match the {aggN} markers in the SQL.
+    SELECT's columns: "table.column" or an alias such as "agg1".
+    value_slots holds the ValueSlot of each valueN in slots, in order.
+    Raises CandidateError if a field is empty or has the wrong type, a slot
+    is not a known slot name, or the slots do not match the SQL's markers.
     """
 
     candidate_id: str
@@ -44,13 +52,15 @@ class Candidate:
     tree_key: str
     shape_id: str
     output_columns: tuple[str, ...]
+    value_slots: tuple[ValueSlot, ...] = ()
 
     def __post_init__(self) -> None:
         for field in ("candidate_id", "sentence", "sql_template", "tree_key"):
             _require_text(getattr(self, field), field)
         _require_shape_id(self.shape_id, self.tree_key)
         _require_texts(self.output_columns, "output_columns")
-        _require_slots(self.slots, self.sql_template, self.shape_id)
+        _require_slots(self.slots, self.sql_template)
+        _require_value_slots(self.value_slots, self.slots, self.sql_template)
 
     @property
     def is_aggregation(self) -> bool:
@@ -82,21 +92,36 @@ def _require_shape_id(shape_id: object, tree_key: str) -> None:
         )
 
 
-def _require_slots(slots: object, sql_template: str, shape_id: str) -> None:
-    """Raise CandidateError unless slots are exactly the template's {aggN}."""
+def _require_slots(slots: object, sql_template: str) -> None:
+    """Raise CandidateError unless slots are the template's {aggN} and valueN."""
     if not isinstance(slots, tuple):
         raise CandidateError(f"slots must be a tuple, got {slots!r}")
     unknown = [s for s in slots if not isinstance(s, str) or not SLOT_NAME.fullmatch(s)]
     if unknown:
-        raise CandidateError(f"unknown slot(s) {unknown!r}; expected agg1, agg2...")
+        raise CandidateError(
+            f"unknown slot(s) {unknown!r}; expected agg1, agg2... or value1..."
+        )
     if len(set(slots)) != len(slots):
         raise CandidateError(f"slots repeat a slot: {slots!r}")
     markers = set(SLOT_PATTERN.findall(sql_template))
-    if markers != set(slots):
+    listed = {slot for slot in slots if slot.startswith("agg")}
+    if markers != listed:
         raise CandidateError(
-            f"slots {sorted(slots)!r} do not match the SQL's slots {sorted(markers)!r}"
+            f"slots {sorted(listed)!r} do not match the SQL's slots {sorted(markers)!r}"
         )
-    if slots and not shape_id:
+
+
+def _require_value_slots(value_slots: object, slots: tuple, sql_template: str) -> None:
+    """Raise CandidateError unless value_slots are the valueN of slots and SQL."""
+    if not isinstance(value_slots, tuple):
+        raise CandidateError(f"value_slots must be a tuple, got {value_slots!r}")
+    try:
+        ValueSlotTemplate(sql_template, value_slots)
+    except SqlBuildError as error:
+        raise CandidateError(f"value_slots: {error}") from error
+    named = [slot.slot_id for slot in value_slots]
+    listed = [slot for slot in slots if slot.startswith("value")]
+    if named != listed:
         raise CandidateError(
-            "only an aggregation candidate (with a shape_id) has slots"
+            f"value slots {named!r} do not match the value slots listed {listed!r}"
         )

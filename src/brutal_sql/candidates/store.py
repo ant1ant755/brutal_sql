@@ -2,7 +2,7 @@
 
 Format (version 1): the first line is a header, then one candidate per line::
 
-    {"format_version": 1, "builder_version": 2, "schema_name": "joins_shop",
+    {"format_version": 1, "builder_version": 3, "schema_name": "joins_shop",
      "caps": {"max_tables": 5, "max_attrs": 2, "max_groupby": 2,
               "max_aggs": 2, "max_candidates": 1000000},
      "graph_hash": "sha256:...", "candidate_count": 2}
@@ -14,9 +14,11 @@ graph_hash is the SHA-256 of the annotated graph (tables, columns, edges,
 table types, verbs, role names, column roles), so a file built before an
 annotation changed is refused as stale on load. builder_version is bumped
 whenever the builder's SQL or output columns change for the same graph
-(2: zero-filled LEFT counts, ANT-85), so older files are stale too; a file
-without it counts as version 1. Loading also checks the
-format version, the schema name, the caps, the candidate count (a cut-off
+(2: zero-filled LEFT counts, ANT-85; 3: derived AGG slots named apart and
+value-slot candidates, ANT-117), so older files are stale too; a file
+without it counts as version 1. A candidate with value slots also has a
+"value_slots" key (value_slot_records.py). Loading also checks the format
+version, the schema name, the caps, the candidate count (a cut-off
 file is refused) and rebuilds each line as a Candidate, whose own checks
 apply. The same candidates always give the same text.
 """
@@ -29,11 +31,15 @@ from pathlib import Path
 from typing import Any, NamedTuple
 
 from brutal_sql.candidates.candidate_count import Caps
+from brutal_sql.candidates.candidate_records import (
+    candidate_from_record,
+    candidate_to_record,
+)
 from brutal_sql.candidates.model import Candidate, CandidateError
 from brutal_sql.graph import Graph, graph_to_dict
 
 CANDIDATE_FORMAT_VERSION = 1
-CANDIDATE_BUILDER_VERSION = 2
+CANDIDATE_BUILDER_VERSION = 3
 HEADER_KEYS = frozenset(
     (
         "format_version",
@@ -44,16 +50,6 @@ HEADER_KEYS = frozenset(
         "candidate_count",
     )
 )
-CANDIDATE_KEYS = (
-    "candidate_id",
-    "sentence",
-    "sql_template",
-    "slots",
-    "tree_key",
-    "shape_id",
-    "output_columns",
-)
-LIST_KEYS = frozenset(("slots", "output_columns"))
 
 
 class CandidateStoreError(CandidateError):
@@ -91,7 +87,7 @@ def candidates_to_jsonl(
     integers, or an item is not a Candidate.
     """
     hash_text = graph_hash(graph)
-    records = [_candidate_to_dict(candidate) for candidate in candidates]
+    records = [_record_of(candidate) for candidate in candidates]
     header = {
         "format_version": CANDIDATE_FORMAT_VERSION,
         "builder_version": CANDIDATE_BUILDER_VERSION,
@@ -154,7 +150,7 @@ def candidates_from_jsonl(text: str, graph: Graph) -> StoredCandidates:
     _check_header(header, graph)
     caps = _caps_from_dict(header["caps"])
     candidates = [
-        _candidate_from_dict(_parse_line(line, number), number)
+        _candidate_of(_parse_line(line, number), number)
         for number, line in enumerate(lines[1:], start=2)
     ]
     _check_count(candidates, header["candidate_count"])
@@ -174,14 +170,20 @@ def _split_lines(text: str) -> list[str]:
     return lines
 
 
-def _candidate_to_dict(candidate: object) -> dict[str, Any]:
-    """Return one candidate as a plain dict, its tuples as lists."""
-    if not isinstance(candidate, Candidate):
-        raise CandidateStoreError(f"not a Candidate: {candidate!r}")
-    record = {key: getattr(candidate, key) for key in CANDIDATE_KEYS}
-    for key in LIST_KEYS:
-        record[key] = list(record[key])
-    return record
+def _record_of(candidate: object) -> dict[str, Any]:
+    """Return candidate_to_record(candidate), raising CandidateStoreError."""
+    try:
+        return candidate_to_record(candidate)
+    except CandidateError as error:
+        raise CandidateStoreError(str(error)) from error
+
+
+def _candidate_of(record: dict[str, Any], number: int) -> Candidate:
+    """Return candidate_from_record(record), raising CandidateStoreError."""
+    try:
+        return candidate_from_record(record, number)
+    except CandidateError as error:
+        raise CandidateStoreError(str(error)) from error
 
 
 def _caps_to_dict(caps: object) -> dict[str, int]:
@@ -259,24 +261,6 @@ def _check_builder_version(version: object) -> None:
             f"stale candidate file: it was built by candidate builder version "
             f"{version!r}, not {CANDIDATE_BUILDER_VERSION}; rebuild the candidates"
         )
-
-
-def _candidate_from_dict(record: dict[str, Any], number: int) -> Candidate:
-    """Rebuild one candidate; Candidate checks its fields."""
-    if set(record) != set(CANDIDATE_KEYS):
-        raise CandidateStoreError(
-            f"line {number} must have exactly {list(CANDIDATE_KEYS)}, "
-            f"got {sorted(record)}"
-        )
-    values = dict(record)
-    for key in LIST_KEYS:
-        if not isinstance(values[key], list):
-            raise CandidateStoreError(f"line {number}: {key} must be a list")
-        values[key] = tuple(values[key])
-    try:
-        return Candidate(**values)
-    except CandidateError as error:
-        raise CandidateStoreError(f"line {number}: {error}") from error
 
 
 def _check_count(candidates: list[Candidate], expected: object) -> None:

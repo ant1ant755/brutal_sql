@@ -20,6 +20,9 @@ so AVG counts a customer with no orders as 0. Over the raw NULL every
 aggregate would skip that customer and give the INNER tree's answer. INNER
 trees, group columns and count items are unchanged.
 
+A derived node's own AGG slots are numbered after the shape's slots
+(slot_numbers.py, ANT-117), so the template lists every slot once.
+
 fill_agg_slots puts SUM, AVG, MIN or MAX in every slot and accepts nothing
 else.
 """
@@ -33,7 +36,6 @@ from brutal_sql.graph import (
     CountItem,
     Graph,
     TableColumn,
-    derived_nodes_in,
 )
 from brutal_sql.sql.join_builder import (
     SqlBuildError,
@@ -57,14 +59,16 @@ def build_aggregation_sql(graph: Graph, shape: AggregationShape) -> str:
     An AGG slot on a LEFT-joined derived COUNT aggregates its zero-filled
     value (module docstring).
 
-    Raises SqlBuildError if shape is not an AggregationShape, if its tree holds
-    a derived node with AGG slots (not supported yet), or if a table or
+    The AGG slots of the tree's derived nodes are numbered after the
+    shape's own slots: with agg1 on the shape, a summary's slot is {agg2}
+    (sql/slot_numbers.py), so every slot is filled on its own.
+
+    Raises SqlBuildError if shape is not an AggregationShape, or if a table or
     column name itself looks like a slot ({aggN}), and what the join builder
     raises for its tree.
     """
     if not isinstance(shape, AggregationShape):
         raise SqlBuildError(f"not an AggregationShape: {shape!r}")
-    _require_no_derived_agg_slots(graph, shape)
     guards = zero_fill_guards(graph, shape.tree)
     groups = [_column(column) for column in shape.group_columns]
     selected = [
@@ -72,32 +76,29 @@ def build_aggregation_sql(graph: Graph, shape: AggregationShape) -> str:
         *(_slot_expression(slot, guards) for slot in shape.agg_slots),
         *(_count_expression(item) for item in shape.count_items),
     ]
-    lines = ["SELECT " + ", ".join(selected), *build_from_lines(graph, shape.tree)]
+    from_lines = build_from_lines(graph, shape.tree, first_slot=_first_free(shape))
+    lines = ["SELECT " + ", ".join(selected), *from_lines]
     if groups:
         lines.append("GROUP BY " + ", ".join(groups))
     template = "\n".join(lines)
-    _require_only_slot_markers(template, shape.agg_slots)
+    _require_only_slot_markers(template, shape, len(lines[0]))
     return template
 
 
-def _require_no_derived_agg_slots(graph: Graph, shape: AggregationShape) -> None:
-    """Raise SqlBuildError if a derived node of the tree has AGG slots.
+def _first_free(shape: AggregationShape) -> int:
+    """Return the first slot number after the shape's own slots."""
+    return max((int(slot.slot_id[3:]) for slot in shape.agg_slots), default=0) + 1
 
-    Its {aggN} markers would share names with the shape's own slots and with
-    other derived nodes' slots, so fill_agg_slots could not tell them apart.
-    Naming them apart is left to ANT-88.
+
+def _require_only_slot_markers(
+    template: str, shape: AggregationShape, select_length: int
+) -> None:
+    """Raise SqlBuildError if a name in the SELECT line contains {aggN} text.
+
+    The FROM lines are checked by build_from_lines.
     """
-    for node in derived_nodes_in(graph, shape.tree.tables):
-        if node.derived_from.agg_slots:
-            raise SqlBuildError(
-                f"derived node {node.name!r} has AGG slots; filling them in an "
-                "aggregation is not supported yet (ANT-88)"
-            )
-
-
-def _require_only_slot_markers(template: str, slots: tuple[AggSlot, ...]) -> None:
-    """Raise SqlBuildError if a name in the SQL contains {aggN} text."""
-    if SLOT_PATTERN.findall(template) != [slot.slot_id for slot in slots]:
+    select = template[:select_length]
+    if SLOT_PATTERN.findall(select) != [slot.slot_id for slot in shape.agg_slots]:
         raise SqlBuildError("a table or column name contains slot text like {agg1}")
 
 

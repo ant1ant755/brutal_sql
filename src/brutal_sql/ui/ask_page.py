@@ -5,8 +5,12 @@ question and press "Ask". The first question on a schema prepares it (its
 candidates and embedding index are loaded from the work folder, or built
 and saved there), with a progress message; later questions reuse the
 prepared schema kept in the session, and the sentence model is loaded once
-per server process. The answer (see ask_results) shows the status, the top
-matches and, for the best match, its SQL and a button to run it. Errors
+per server process. "Include derived nodes..." (off by default) prepares
+the schema with its derived nodes instead (ANT-117), so summaries,
+"more than N" filters and recursive queries can be found too; they have
+their own files in the work folder. The answer (see ask_results) shows
+the status, the top matches and, for the best match, its SQL and a button
+to run it. Errors
 name a database only by host, port and name.
 """
 
@@ -46,6 +50,17 @@ CAP_INPUTS = (
 )
 """Each cap's input: name, lowest, highest and default value (kept small)."""
 
+PREPARING = (
+    "Preparing schema {schema!r}: building its candidates and embedding index "
+    "on first use. This can take a few minutes."
+)
+DERIVED_LABEL = "Include derived nodes, value filters and recursive queries"
+DERIVED_HELP = (
+    "Also find summaries (number of orders per customer), 'more than N' "
+    "filters and 'everyone under X' queries. Builds more candidates: keep "
+    "max_tables at 4 or less."
+)
+
 
 class AskInputs(NamedTuple):
     """What the page was asked: the schema, its files, caps and the question."""
@@ -56,6 +71,7 @@ class AskInputs(NamedTuple):
     caps: Caps
     min_score: float
     question: str
+    derived: bool = False
 
 
 def read_caps() -> Caps:
@@ -91,13 +107,14 @@ def read_inputs() -> tuple[AskInputs, bool]:
         key="ask_work_folder",
     )
     caps = read_caps()
+    derived = st.checkbox(DERIVED_LABEL, key="ask_derived", help=DERIVED_HELP)
     min_score = read_min_score()
     question = st.text_input("Question", key="ask_question")
     go = st.button("Ask", key="ask")
     texts = (schema, annotations, work_folder)
-    schema, annotations, work_folder = (text.strip() for text in texts)
+    stripped = (text.strip() for text in texts)
     inputs = AskInputs(
-        schema, annotations, work_folder, caps, float(min_score), question.strip()
+        *stripped, caps, float(min_score), question.strip(), bool(derived)
     )
     return inputs, go
 
@@ -140,7 +157,7 @@ def cache_key(inputs: AskInputs, settings: ConnectionSettings) -> tuple:
 
     It covers the database (host:port/database only, never credentials),
     the schema, the annotations file and when it last changed, the work
-    folder and the caps.
+    folder, the caps and whether derived nodes are included.
     """
     annotations = Path(inputs.annotations)
     changed = annotations.stat().st_mtime_ns if annotations.is_file() else None
@@ -151,6 +168,7 @@ def cache_key(inputs: AskInputs, settings: ConnectionSettings) -> tuple:
         changed,
         inputs.work_folder,
         inputs.caps,
+        inputs.derived,
     )
 
 
@@ -158,7 +176,7 @@ def prepared_schema_for(inputs: AskInputs) -> PreparedSchema:
     """Return the prepared schema of inputs, preparing it on first use.
 
     The session keeps the last prepared schema, so asking again on the same
-    database, schema, files and caps (see cache_key) never rebuilds or
+    database, schema, files, caps and derived choice (see cache_key) never rebuilds or
     reloads it. Raises ProcessingError if the schema cannot be prepared.
     """
     settings = connection_settings_from_environment(inputs.schema)
@@ -166,10 +184,7 @@ def prepared_schema_for(inputs: AskInputs) -> PreparedSchema:
     kept = st.session_state.get("ask_prepared")
     if kept is not None and kept[0] == key:
         return kept[1]
-    with st.spinner(
-        f"Preparing schema {inputs.schema!r}: building its candidates and "
-        "embedding index on first use. This can take a few minutes."
-    ):
+    with st.spinner(PREPARING.format(schema=inputs.schema)):
         prepared = prepare_schema(
             settings,
             inputs.schema,
@@ -178,6 +193,7 @@ def prepared_schema_for(inputs: AskInputs) -> PreparedSchema:
             caps=inputs.caps,
             encoder=load_encoder(),
             cache=EmbeddingCache(),
+            with_derived_nodes=inputs.derived,
         )
     st.session_state["ask_prepared"] = (key, prepared)
     return prepared

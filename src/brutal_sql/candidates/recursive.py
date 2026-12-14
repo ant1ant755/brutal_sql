@@ -12,14 +12,15 @@ Each has one value slot, value1, the key of the starting row, compared with
 "=" only. fill_recursive_candidate fills it with fill_value_slots (M4.09), so
 the value is always a bound parameter, never SQL text.
 
-These candidates are opt-in, like the value-slot sentences of M4.10: the
-Candidate record holds no value slots until M5, so build_candidates does not
-include them and its output is unchanged.
+recursive_search_candidates turns them into Candidate records with the
+value slot (ANT-117), so the question can find them. They are opt-in:
+build_candidates adds them only with searchable=True, so the default
+pipeline's output is unchanged. max_depth must be from 1 to 100.
 """
 
 from dataclasses import dataclass
 
-from brutal_sql.candidates.model import CandidateError
+from brutal_sql.candidates.model import Candidate, CandidateError
 from brutal_sql.graph import (
     Graph,
     MirrorSource,
@@ -146,3 +147,38 @@ def fill_recursive_candidate(
     if not isinstance(candidate, RecursiveCandidate):
         raise CandidateError(f"not a RecursiveCandidate: {type(candidate).__name__}")
     return fill_value_slots(candidate.template, {"op1": KEY_OPERATOR, "value1": value})
+
+
+def recursive_search_candidates(
+    graph: Graph, max_depth: int = DEFAULT_MAX_DEPTH
+) -> list[Candidate]:
+    """Return recursive_candidates(graph) as Candidate records, in order.
+
+    Each has tree key "recursive/<edge_id>", no shape id, and the value slot
+    value1 (operator "=" only). Raises CandidateError as recursive_candidates
+    does, e.g. for a max_depth that is not an int from 1 to 100.
+    """
+    return [
+        searchable_recursive_candidate(each)
+        for each in recursive_candidates(graph, max_depth=max_depth)
+    ]
+
+
+def searchable_recursive_candidate(recursive: RecursiveCandidate) -> Candidate:
+    """Return one recursive candidate as a Candidate record.
+
+    Raises CandidateError if recursive is not a RecursiveCandidate.
+    """
+    if not isinstance(recursive, RecursiveCandidate):
+        raise CandidateError(f"not a RecursiveCandidate: {type(recursive).__name__}")
+    template = recursive.template
+    return Candidate(
+        recursive.candidate_id,
+        recursive.sentence,
+        template.sql,
+        tuple(slot.slot_id for slot in template.value_slots),
+        f"recursive/{recursive.edge_id}",
+        "",
+        recursive.output_columns,
+        template.value_slots,
+    )

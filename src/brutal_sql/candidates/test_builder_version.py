@@ -1,7 +1,8 @@
 """Tests for the candidate builder version in a candidate file's header (ANT-85).
 
-A file saved by an older candidate builder (before zero-filled LEFT counts)
-must count as stale, so load_or_build_candidates rebuilds it.
+A file saved by an older candidate builder (before zero-filled LEFT counts,
+or before derived AGG slots were named apart, ANT-117) must count as stale,
+so load_or_build_candidates rebuilds it.
 """
 
 import json
@@ -31,14 +32,23 @@ def header_changed(text: str, **changes: object) -> str:
 
 def test_header_names_the_current_builder_version() -> None:
     header = json.loads(TEXT.splitlines()[0])
-    assert header["builder_version"] == CANDIDATE_BUILDER_VERSION == 2
+    assert header["builder_version"] == CANDIDATE_BUILDER_VERSION == 3
     assert candidates_from_jsonl(TEXT, GRAPH) == StoredCandidates(CAPS, CANDIDATES)
 
 
-@pytest.mark.parametrize("version", [None, 1, 3, "2", 2.0, True])
+@pytest.mark.parametrize("version", [None, 1, 2, 4, "3", 3.0, True])
 def test_other_builder_version_is_stale(version: object) -> None:
     with pytest.raises(StaleCandidatesError, match="builder version.*rebuild"):
         candidates_from_jsonl(header_changed(TEXT, builder_version=version), GRAPH)
+
+
+def test_version_2_file_is_refused_with_a_clear_error() -> None:
+    with pytest.raises(StaleCandidatesError) as raised:
+        candidates_from_jsonl(header_changed(TEXT, builder_version=2), GRAPH)
+    assert str(raised.value) == (
+        "stale candidate file: it was built by candidate builder version 2, "
+        "not 3; rebuild the candidates"
+    )
 
 
 def test_file_from_an_older_builder_is_rebuilt(tmp_path: Path) -> None:
@@ -47,4 +57,4 @@ def test_file_from_an_older_builder_is_rebuilt(tmp_path: Path) -> None:
     path.write_text(header_changed(path.read_text(), builder_version=None))
     rebuilt = load_or_build_candidates(path, GRAPH, CAPS)
     assert [c.candidate_id for c in rebuilt] == [c.candidate_id for c in CANDIDATES]
-    assert json.loads(path.read_text().splitlines()[0])["builder_version"] == 2
+    assert json.loads(path.read_text().splitlines()[0])["builder_version"] == 3

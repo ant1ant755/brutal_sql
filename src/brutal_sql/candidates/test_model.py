@@ -54,7 +54,7 @@ def test_other_empty_text_fields_raise(field: str) -> None:
         dataclasses.replace(PLAIN, **{field: " "})
 
 
-@pytest.mark.parametrize("slot", ["value1", "agg0", "AGG1", "agg", 1])
+@pytest.mark.parametrize("slot", ["value0", "op1", "agg0", "AGG1", "agg", 1])
 def test_unknown_slot_raises(slot: object) -> None:
     with pytest.raises(CandidateError, match="unknown slot"):
         dataclasses.replace(AGGREGATION, slots=(slot,))
@@ -80,9 +80,14 @@ def test_slots_must_be_a_tuple() -> None:
         dataclasses.replace(AGGREGATION, slots=["agg1"])
 
 
-def test_slots_on_a_plain_candidate_raise() -> None:
-    with pytest.raises(CandidateError, match="only an aggregation"):
-        dataclasses.replace(AGGREGATION, shape_id="")
+def test_plain_candidate_may_hold_a_summary_slot() -> None:
+    plain = dataclasses.replace(AGGREGATION, shape_id="")
+    assert plain.slots == ("agg1",) and not plain.is_aggregation
+
+
+def test_value_slot_name_without_its_value_slot_raises() -> None:
+    with pytest.raises(CandidateError, match="value slots"):
+        dataclasses.replace(PLAIN, slots=("value1",))
 
 
 @pytest.mark.parametrize("shape_id", ["other+tree[]/g1", TREE_KEY, None])
