@@ -10,8 +10,10 @@ from brutal_sql.candidates.candidate_count import (
     Caps,
     PlannedTree,
     candidate_trees,
+    candidate_trees_of,
     plain_candidate_count,
     plan_candidates,
+    plan_trees,
 )
 from brutal_sql.candidates.collisions import (
     CandidateCheck,
@@ -21,6 +23,7 @@ from brutal_sql.candidates.collisions import (
     drop_duplicate_candidates,
     find_sentence_collisions,
 )
+from brutal_sql.candidates.filling import fill_candidate
 from brutal_sql.candidates.model import Candidate, CandidateError
 from brutal_sql.candidates.output_columns import (
     ZERO_FILLED_SUFFIX,
@@ -34,6 +37,13 @@ from brutal_sql.candidates.recursive import (
     fill_recursive_candidate,
     recursive_candidate,
     recursive_candidates,
+    recursive_search_candidates,
+    searchable_recursive_candidate,
+)
+from brutal_sql.candidates.searchable_plan import (
+    SearchablePlan,
+    plan_searchable_candidates,
+    value_slot_trees,
 )
 from brutal_sql.candidates.store import (
     CANDIDATE_BUILDER_VERSION,
@@ -47,6 +57,11 @@ from brutal_sql.candidates.store import (
     load_candidates,
     save_candidates,
 )
+from brutal_sql.candidates.value_slot_candidates import (
+    searchable_variants,
+    value_slot_candidate_count,
+    value_slot_candidates,
+)
 
 __all__ = [
     "Caps",
@@ -54,6 +69,11 @@ __all__ = [
     "candidate_trees",
     "plain_candidate_count",
     "plan_candidates",
+    "candidate_trees_of",
+    "plan_trees",
+    "SearchablePlan",
+    "plan_searchable_candidates",
+    "value_slot_trees",
     "Candidate",
     "CandidateError",
     "aggregation_candidate",
@@ -75,6 +95,12 @@ __all__ = [
     "fill_recursive_candidate",
     "recursive_candidate",
     "recursive_candidates",
+    "recursive_search_candidates",
+    "searchable_recursive_candidate",
+    "fill_candidate",
+    "value_slot_candidate_count",
+    "value_slot_candidates",
+    "searchable_variants",
     "CANDIDATE_BUILDER_VERSION",
     "CANDIDATE_FORMAT_VERSION",
     "CandidateStoreError",

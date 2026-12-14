@@ -108,13 +108,17 @@ def test_count_items_and_plain_tables_are_not_zero_filled() -> None:
     assert 'COUNT(DISTINCT "orders_by_customer"."customer_id")' in sql
 
 
-def test_derived_node_with_agg_slots_is_still_refused() -> None:
+def test_derived_node_with_agg_slots_gets_the_next_slot_name() -> None:
     tree = customer_summary_tree(
         GRAPH, JoinType.LEFT, child="orders_by_customer__total_amount"
     )
     measure = TableColumn("orders_by_customer__total_amount", "agg1")
-    with pytest.raises(SqlBuildError, match="ANT-88"):
-        build_aggregation_sql(GRAPH, country_shape(tree, measure))
+    sql = build_aggregation_sql(GRAPH, country_shape(tree, measure))
+    assert '{agg1}("orders_by_customer__total_amount"."agg1") AS "agg1"' in sql
+    assert '{agg2}("orders"."total_amount") AS "agg1"' in sql
+    filled = fill_agg_slots(sql, {"agg1": "AVG", "agg2": "SUM"})
+    assert 'AVG("orders_by_customer__total_amount"."agg1")' in filled
+    assert 'SUM("orders"."total_amount")' in filled
 
 
 def test_not_a_shape_raises() -> None:

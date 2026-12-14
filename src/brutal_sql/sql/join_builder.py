@@ -13,7 +13,8 @@ ANDed inside a SEMI edge's EXISTS (exists_conditions; value slots use it).
 Every table is schema-qualified and aliased by its graph name; a mirror table
 becomes a derived table holding only the referenced rows of its physical
 table, and a derived node becomes a subquery that rebuilds its keyed summary
-(derived_select.py). A derived node joined with LEFT has its COUNT column
+(derived_select.py), its AGG markers numbered apart across the tree
+(slot_numbers.py). A derived node joined with LEFT has its COUNT column
 selected as COALESCE(..., 0) (zero_fill.py). Identifiers are always
 double-quoted. The same tree always gives the same text.
 """
@@ -36,6 +37,7 @@ from brutal_sql.graph import (
 )
 from brutal_sql.sql.derived_select import build_derived_select
 from brutal_sql.sql.identifiers import SqlBuildError, quote_identifier
+from brutal_sql.sql.slot_numbers import number_derived_slots
 from brutal_sql.sql.zero_fill import select_expression, zero_fill_guards
 
 __all__ = ["SqlBuildError", "build_from_lines", "build_join_sql", "quote_identifier"]
@@ -66,7 +68,11 @@ def build_join_sql(
 
 
 def build_from_lines(
-    graph: Graph, tree: JoinTree, *, exists_conditions: ExistsConditions | None = None
+    graph: Graph,
+    tree: JoinTree,
+    *,
+    exists_conditions: ExistsConditions | None = None,
+    first_slot: int = 1,
 ) -> list[str]:
     """Return the FROM, JOIN and WHERE (NOT) EXISTS lines of a join tree's SELECT.
 
@@ -74,7 +80,8 @@ def build_from_lines(
     SQL conditions, each ANDed after the join condition inside its EXISTS.
     They are trusted SQL written verbatim: build them from quoted identifiers
     and slot markers only, never from user text (values go in as bound
-    parameters, see value_slot_sql.py).
+    parameters, see value_slot_sql.py). The derived nodes' {aggN} markers
+    are numbered apart from first_slot on (slot_numbers.py).
     Checks the tree against the graph first and raises as build_join_sql
     does; raises SqlBuildError if exists_conditions names any other table.
     """
@@ -92,7 +99,7 @@ def build_from_lines(
     ]
     if conditions:
         lines.append("WHERE " + " AND ".join(conditions))
-    return lines
+    return number_derived_slots(graph, tree, lines, first_slot)
 
 
 def _filter_edges(tree: JoinTree) -> list[TreeEdge]:

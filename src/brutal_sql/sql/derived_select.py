@@ -14,12 +14,9 @@ Rows with a NULL key are left out, so the key behaves as NOT NULL. Each AGG
 slot keeps its {aggN} marker, which fill_agg_slots replaces later. The
 source table is aliased by its own name; the alias is local to the subquery.
 
-Known gap: slot names are not unique across a tree. Two derived nodes in one
-tree both use {agg1}, so one fill_agg_slots call gives them the same
-function, and an aggregation's own slots (agg1, ...) share those names too.
-build_aggregation_sql therefore rejects a tree whose derived node has AGG
-slots. Naming the slots apart is left to ANT-88, which builds candidates over
-the extended graph.
+The markers are numbered apart across a tree by build_from_lines
+(slot_numbers.py, ANT-117): two derived nodes in one tree get {agg1} and
+{agg2}, and an aggregation's own slots come first.
 """
 
 from brutal_sql.graph import DerivedSource

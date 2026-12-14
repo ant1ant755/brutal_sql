@@ -15,6 +15,9 @@ The trees are candidate_trees: the join variants, less the duplicate and the
 not yet buildable trees of derived nodes (M4.10), and the trees that can
 never return a joined row (ANT-90).
 
+The searchable build (searchable_plan.py, ANT-117) plans its trees with
+plan_trees too, counting its value-slot and recursive candidates first.
+
 The plain counts are checked first. Shapes are then generated one tree at a
 time with a running total, and the count stops with CandidateLimitError as
 soon as it passes max_candidates, so a run over the cap does no more work than
@@ -78,10 +81,21 @@ def plan_candidates(graph: Graph, caps: Caps) -> list[PlannedTree]:
     caps.max_candidates, before any candidate is built; GraphError for a bad
     cap or max_candidates.
     """
-    _require_caps(caps)
-    trees = candidate_trees(graph, caps.max_tables)
+    require_caps(caps)
+    return plan_trees(graph, caps, candidate_trees(graph, caps.max_tables))
+
+
+def plan_trees(
+    graph: Graph, caps: Caps, trees: list[JoinTree], other_count: int = 0
+) -> list[PlannedTree]:
+    """Return trees with their exact candidate counts, within caps.
+
+    other_count is how many candidates the run makes besides the trees'
+    plain and aggregation ones (searchable_plan.py). Raises
+    CandidateLimitError as soon as the count passes caps.max_candidates.
+    """
     plain_counts = [plain_candidate_count(graph, t, caps.max_attrs) for t in trees]
-    total = sum(plain_counts)
+    total = sum(plain_counts) + other_count
     _require_within(total, caps)
     planned = []
     for tree, plain_count in zip(trees, plain_counts):
@@ -103,9 +117,9 @@ def candidate_trees(graph: Graph, max_tables: int) -> list[JoinTree]:
     * a tree whose derived node only filters (inside an ANTI or SEMI branch)
       is dropped when it reads the same as another tree; customer ANTI
       orders_by_customer is customer ANTI orders (unique_derived_trees);
-    * a tree holding a derived node with AGG slots is left out: its SQL keeps
-      the node's {aggN} markers, which a plain candidate cannot hold and
-      build_aggregation_sql refuses, until slots are named apart (M5);
+    * a tree holding a derived node with AGG slots is left out; the
+      searchable build keeps it (searchable_plan.py, ANT-117), and leaving
+      it out here keeps the default build of an extended graph as it was;
     * a tree where a derived node and its own source need opposite rows is
       dropped: its join never returns a row, and an ungrouped COUNT or SUM
       over it only gives a constant 0 or NULL; customer INNER
@@ -115,11 +129,22 @@ def candidate_trees(graph: Graph, max_tables: int) -> list[JoinTree]:
     find_all_join_variants(graph, max_tables). Raises GraphError for a
     max_tables that is not a positive integer.
     """
-    trees = unique_derived_trees(graph, find_all_join_variants(graph, max_tables))
+    variants = find_all_join_variants(graph, max_tables)
+    return candidate_trees_of(graph, variants, keep_slotted=False)
+
+
+def candidate_trees_of(
+    graph: Graph, variants: list[JoinTree], *, keep_slotted: bool
+) -> list[JoinTree]:
+    """Return the candidate trees among variants (see candidate_trees).
+
+    keep_slotted keeps the trees whose derived nodes have AGG slots.
+    """
+    trees = unique_derived_trees(graph, variants)
     return [
         tree
         for tree in trees
-        if not _has_derived_agg_slots(graph, tree)
+        if (keep_slotted or not _has_derived_agg_slots(graph, tree))
         and not contradicts_its_source(graph, tree)
     ]
 
@@ -130,7 +155,7 @@ def _has_derived_agg_slots(graph: Graph, tree: JoinTree) -> bool:
     return any(node.derived_from.agg_slots for node in nodes)
 
 
-def _require_caps(caps: Caps) -> None:
+def require_caps(caps: Caps) -> None:
     """Raise GraphError unless every cap and max_candidates is valid."""
     require_max_candidates(caps.max_candidates)
     require_cap(caps.max_attrs, "max_attrs")
