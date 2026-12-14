@@ -36,7 +36,7 @@ from brutal_sql.sentences.test_derived import one_edge_tree
 pytestmark = pytest.mark.postgres
 
 MAX_TABLES = 4
-CANDIDATE_COUNT = 184_320
+CANDIDATE_COUNT = 179_274
 
 
 @pytest.fixture(scope="module")

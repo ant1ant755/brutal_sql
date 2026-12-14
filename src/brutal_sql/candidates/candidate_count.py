@@ -12,7 +12,8 @@ shapes than the bound). This module counts what build_candidates makes:
   tree and kept for the build.
 
 The trees are candidate_trees: the join variants, less the duplicate and the
-not yet buildable trees of derived nodes (M4.10).
+not yet buildable trees of derived nodes (M4.10), and the trees that can
+never return a joined row (ANT-90).
 
 The plain counts are checked first. Shapes are then generated one tree at a
 time with a running total, and the count stops with CandidateLimitError as
@@ -27,7 +28,13 @@ from brutal_sql.flow.aggregation_shapes import NamedShape, generate_aggregation_
 from brutal_sql.flow.join_trees import find_all_join_variants
 from brutal_sql.flow.schema_aggregation_shapes import CandidateLimitError
 from brutal_sql.flow.size_estimate import require_max_candidates
-from brutal_sql.graph import Graph, JoinTree, derived_nodes_in, unique_derived_trees
+from brutal_sql.graph import (
+    Graph,
+    JoinTree,
+    contradicts_its_source,
+    derived_nodes_in,
+    unique_derived_trees,
+)
 from brutal_sql.graph.group_by_sets import require_cap
 from brutal_sql.sentences import phrasable_columns, sentence_subjects
 
@@ -98,14 +105,23 @@ def candidate_trees(graph: Graph, max_tables: int) -> list[JoinTree]:
       orders_by_customer is customer ANTI orders (unique_derived_trees);
     * a tree holding a derived node with AGG slots is left out: its SQL keeps
       the node's {aggN} markers, which a plain candidate cannot hold and
-      build_aggregation_sql refuses, until slots are named apart (M5).
+      build_aggregation_sql refuses, until slots are named apart (M5);
+    * a tree where a derived node and its own source need opposite rows is
+      dropped: its join never returns a row, and an ungrouped COUNT or SUM
+      over it only gives a constant 0 or NULL; customer INNER
+      orders_by_customer ANTI orders (contradicts_its_source, ANT-90).
 
     On a graph without derived nodes the trees are exactly
     find_all_join_variants(graph, max_tables). Raises GraphError for a
     max_tables that is not a positive integer.
     """
     trees = unique_derived_trees(graph, find_all_join_variants(graph, max_tables))
-    return [tree for tree in trees if not _has_derived_agg_slots(graph, tree)]
+    return [
+        tree
+        for tree in trees
+        if not _has_derived_agg_slots(graph, tree)
+        and not contradicts_its_source(graph, tree)
+    ]
 
 
 def _has_derived_agg_slots(graph: Graph, tree: JoinTree) -> bool:

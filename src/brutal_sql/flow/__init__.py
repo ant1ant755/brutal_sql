@@ -11,6 +11,12 @@ from brutal_sql.flow.aggregation_shapes import (
     tree_key_text,
 )
 from brutal_sql.flow.annotated_graph import build_annotated_graph
+from brutal_sql.flow.derived_report import (
+    DerivedCountReport,
+    DerivedCountRow,
+    count_derived_candidates,
+    format_derived_counts,
+)
 from brutal_sql.flow.fetch_schema_graph import count_edges, fetch_schema_graph
 from brutal_sql.flow.join_report import (
     JoinCountRow,
@@ -42,6 +48,10 @@ __all__ = [
     "AggregationCountRow",
     "count_aggregation_shapes",
     "format_aggregation_counts",
+    "DerivedCountReport",
+    "DerivedCountRow",
+    "count_derived_candidates",
+    "format_derived_counts",
     "CandidateLimitError",
     "check_candidate_limit",
     "MAX_CANDIDATES",
