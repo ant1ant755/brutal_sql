@@ -19,7 +19,7 @@ def test_identity_returns_an_equal_candidate_with_a_new_id(base: Candidate) -> N
 
 @pytest.mark.parametrize("base", [PLAIN, AGGREGATION, MORE_THAN])
 def test_identity_applies_to_every_candidate(base: Candidate) -> None:
-    assert IdentityOperator().applies_to(base)
+    assert IdentityOperator().applies_to(base, {})
 
 
 def test_identity_ignores_its_parameters() -> None:

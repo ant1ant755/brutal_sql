@@ -12,7 +12,7 @@ class IdentityOperator(Operator):
 
     name = "identity"
 
-    def applies_to(self, candidate: Candidate) -> bool:
+    def applies_to(self, candidate: Candidate, parameters: OperatorParameters) -> bool:
         """Return True: identity works on every candidate."""
         return True
 

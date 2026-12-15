@@ -45,9 +45,9 @@ class LimitOperator(Operator):
 
     name = "limit"
 
-    def applies_to(self, candidate: Candidate) -> bool:
-        """Return True for candidates without AGG slots."""
-        return not candidate.is_aggregation
+    def applies_to(self, candidate: Candidate, parameters: OperatorParameters) -> bool:
+        """Return True for candidates without AGG slots, when n is a number."""
+        return not candidate.is_aggregation and isinstance(parameters.get("n"), int)
 
     def rewrite(self, candidate: Candidate, parameters: OperatorParameters) -> Rewrite:
         """Return the candidate's SQL with a LIMIT and the phrase "first N"."""
@@ -65,7 +65,7 @@ class BrokenOperator(Operator):
 
     name = "broken"
 
-    def applies_to(self, candidate: Candidate) -> bool:
+    def applies_to(self, candidate: Candidate, parameters: OperatorParameters) -> bool:
         """Return True for every candidate."""
         return True
 
@@ -135,6 +135,13 @@ def test_operator_takes_a_read_only_mapping() -> None:
 def test_apply_raises_when_the_operator_does_not_apply() -> None:
     with pytest.raises(OperatorError, match="does not apply"):
         LimitOperator().apply(AGGREGATION, {"n": 3})
+
+
+@pytest.mark.parametrize("parameters", [{}, {"n": "three"}])
+def test_applies_to_sees_the_parameters(parameters: dict) -> None:
+    assert not LimitOperator().applies_to(PLAIN, parameters)
+    with pytest.raises(OperatorError, match="does not apply"):
+        LimitOperator().apply(PLAIN, parameters)
 
 
 def test_invalid_rewrite_raises_an_operator_error() -> None:
@@ -217,3 +224,50 @@ def test_empty_output_columns_from_a_rewrite_raise() -> None:
 
     with pytest.raises(OperatorError, match="output_columns"):
         EmptyColumnsOperator().apply(PLAIN, {})
+
+
+class RewordOperator(IdentityOperator):
+    """A test operator that rewords the sentence and makes tagged versions."""
+
+    name = "agg_fill"
+
+    def rewrite(self, candidate: Candidate, parameters: OperatorParameters) -> Rewrite:
+        """Return the same SQL with the given sentence, phrase and variant."""
+        return dataclasses.replace(
+            super().rewrite(candidate, parameters),
+            sentence=parameters.get("sentence"),
+            phrase=str(parameters.get("phrase", "")),
+            variant=str(parameters.get("variant", "")),
+        )
+
+
+def test_rewrite_sentence_replaces_the_old_sentence() -> None:
+    parameters = {"sentence": "average of total amount, by country.", "phrase": "x"}
+    result = RewordOperator().apply(AGGREGATION, parameters)
+    assert result.sentence == "average of total amount, by country, x."
+
+
+def test_rewrite_without_a_sentence_keeps_the_old_one() -> None:
+    assert RewordOperator().apply(PLAIN, {}).sentence == PLAIN.sentence
+
+
+@pytest.mark.parametrize("sentence", ["", "   ", 7])
+def test_blank_rewrite_sentence_raises(sentence: object) -> None:
+    with pytest.raises(OperatorError, match="sentence"):
+        Rewrite(PLAIN.sql_template, (), (), "", sentence=sentence)  # type: ignore
+
+
+def test_variants_give_each_version_a_unique_id() -> None:
+    versions = [
+        RewordOperator().apply(AGGREGATION, {"variant": tag})
+        for tag in ("sum", "avg", "max", "min")
+    ]
+    ids = [version.candidate_id for version in versions]
+    assert ids[1] == f"{AGGREGATION.candidate_id}+agg_fill:avg"
+    assert len(set(ids)) == 4
+
+
+@pytest.mark.parametrize("variant", ["AVG", "a+b", "a:b", "top n", 3])
+def test_bad_variant_raises(variant: object) -> None:
+    with pytest.raises(OperatorError, match="variant"):
+        Rewrite(PLAIN.sql_template, (), (), "", variant=variant)  # type: ignore

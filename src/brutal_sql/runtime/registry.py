@@ -10,6 +10,7 @@ from brutal_sql.runtime.operator import (
     Operator,
     OperatorError,
     OperatorParameters,
+    require_operator_input,
     require_operator_name,
 )
 
@@ -47,12 +48,19 @@ class OperatorRegistry:
         """Return the registered names, in the order they were registered."""
         return tuple(self._operators)
 
-    def applicable(self, candidate: Candidate) -> tuple[Operator, ...]:
-        """Return the registered operators that apply to the candidate."""
+    def applicable(
+        self, candidate: Candidate, parameters: OperatorParameters
+    ) -> tuple[Operator, ...]:
+        """Return the registered operators that apply to the candidate.
+
+        Raises OperatorError if candidate is not a Candidate or parameters
+        is not a mapping.
+        """
+        require_operator_input(candidate, parameters)
         return tuple(
             operator
             for operator in self._operators.values()
-            if operator.applies_to(candidate)
+            if operator.applies_to(candidate, parameters)
         )
 
     def apply_if_applicable(
@@ -61,9 +69,11 @@ class OperatorRegistry:
         """Apply the named operator to the candidate if it applies to it.
 
         Returns the new candidate, or None when the operator does not apply
-        (it is then never run). Raises OperatorError for an unknown name.
+        (it is then never run). Raises OperatorError for an unknown name, a
+        candidate that is not a Candidate or parameters that are not a map.
         """
+        require_operator_input(candidate, parameters)
         operator = self.get(name)
-        if not operator.applies_to(candidate):
+        if not operator.applies_to(candidate, parameters):
             return None
-        return operator.apply(candidate, parameters)
+        return operator._apply_checked(candidate, parameters)
