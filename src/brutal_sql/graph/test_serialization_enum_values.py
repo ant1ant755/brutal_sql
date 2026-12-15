@@ -57,7 +57,13 @@ def test_json_without_enum_values_loads_with_no_labels() -> None:
     assert graph.get_node("orders").attributes[1].enum_values == ()
 
 
-@pytest.mark.parametrize("value", ["pending", ["pending", "pending"], ["", "x"]])
+def test_round_trip_keeps_an_empty_label() -> None:
+    graph = make_status_graph(labels=("", "pending"))
+    restored = graph_from_json(graph_to_json(graph))
+    assert restored.get_node("orders").attributes[1].enum_values == ("", "pending")
+
+
+@pytest.mark.parametrize("value", ["pending", ["pending", "pending"], ["x", 1]])
 def test_invalid_labels_in_json_name_the_column(value: object) -> None:
     data = graph_to_dict(make_status_graph())
     status_dict(data)["enum_values"] = value

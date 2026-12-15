@@ -83,18 +83,19 @@ def _read_columns(
             data_type=column["type"].compile(dialect=inspector.dialect),
             nullable=bool(column["nullable"]),
             comment=column.get("comment"),
-            enum_values=enum_labels(column["type"]),
+            enum_values=enum_labels_of(column["type"]),
         )
         for column in inspector.get_columns(table_name, schema=schema_name)
     )
 
 
-def enum_labels(column_type: object) -> tuple[str, ...]:
+def enum_labels_of(column_type: object) -> tuple[str, ...]:
     """Return the labels of an enum column type in their schema order, else ().
 
     The Postgres inspector reads the labels from the catalog (pg_enum, in
-    enumsortorder order), never from table rows. Arrays of enums, domains and
-    free-text types give (): reading distinct values from data is out of scope.
+    enumsortorder order), never from table rows. Every label is kept, even an
+    empty one. Arrays of enums, domains over enums and free-text types give ():
+    reading distinct values from data is out of scope.
     """
     if isinstance(column_type, Enum):
         return tuple(column_type.enums)

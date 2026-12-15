@@ -21,10 +21,14 @@ ENUM_DDL = [
     f"CREATE SCHEMA {ENUM_SCHEMA}",
     f"CREATE TYPE {ENUM_SCHEMA}.order_status AS ENUM "
     "('pending', 'shipped', 'cancelled')",
+    f"CREATE TYPE {ENUM_SCHEMA}.blank_first AS ENUM ('', 'set')",
+    f"CREATE DOMAIN {ENUM_SCHEMA}.status_domain AS {ENUM_SCHEMA}.order_status",
     f"""CREATE TABLE {ENUM_SCHEMA}.orders (
         id serial PRIMARY KEY,
         status {ENUM_SCHEMA}.order_status NOT NULL,
         past_statuses {ENUM_SCHEMA}.order_status[],
+        domain_status {ENUM_SCHEMA}.status_domain,
+        marker {ENUM_SCHEMA}.blank_first,
         category text,
         quantity integer)""",
 ]
@@ -62,8 +66,13 @@ def test_enum_column_gives_labels_in_order(enum_schema: ConnectionSettings) -> N
 
 def test_non_enum_columns_have_no_labels(enum_schema: ConnectionSettings) -> None:
     columns = {column.name: column for column in orders_table(enum_schema).columns}
-    for name in ("id", "past_statuses", "category", "quantity"):
+    for name in ("id", "past_statuses", "domain_status", "category", "quantity"):
         assert columns[name].enum_values == (), name
+
+
+def test_an_empty_enum_label_is_kept(enum_schema: ConnectionSettings) -> None:
+    columns = {column.name: column for column in orders_table(enum_schema).columns}
+    assert columns["marker"].enum_values == ("", "set")
 
 
 def test_labels_reach_the_graph_attribute(enum_schema: ConnectionSettings) -> None:

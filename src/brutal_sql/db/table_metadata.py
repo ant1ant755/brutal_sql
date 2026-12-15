@@ -10,13 +10,17 @@ def _require_name(value: object, field_name: str) -> None:
 
 
 def _require_enum_labels(labels: object, column_name: str) -> None:
-    """Raise ValueError unless labels is a tuple of unique non-empty strings."""
+    """Raise ValueError unless labels is a tuple of unique strings.
+
+    An empty label is allowed: Postgres accepts ENUM ('', 'a').
+    Keep in step with graph.enum_labels.require_enum_labels (raises GraphError).
+    """
     if not isinstance(labels, tuple) or not all(
-        isinstance(label, str) and label for label in labels
+        isinstance(label, str) for label in labels
     ):
         raise ValueError(
-            f"column {column_name!r} enum_values must be a tuple of non-empty "
-            f"strings, got {labels!r}"
+            f"column {column_name!r} enum_values must be a tuple of strings, "
+            f"got {labels!r}"
         )
     if len(set(labels)) != len(labels):
         raise ValueError(f"column {column_name!r} enum labels repeat: {labels!r}")

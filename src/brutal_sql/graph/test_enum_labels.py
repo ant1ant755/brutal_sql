@@ -19,7 +19,7 @@ def test_attribute_has_no_labels_by_default() -> None:
 
 @pytest.mark.parametrize(
     "labels",
-    [["pending"], ("pending", ""), ("pending", 3), ("pending", "pending"), "pending"],
+    [["pending"], ("pending", None), ("pending", 3), ("pending", "pending"), "pending"],
 )
 def test_attribute_rejects_invalid_labels(labels: object) -> None:
     with pytest.raises(GraphError, match="'status'"):
@@ -29,6 +29,16 @@ def test_attribute_rejects_invalid_labels(labels: object) -> None:
 def test_require_enum_labels_accepts_unique_strings() -> None:
     require_enum_labels(LABELS, "orders.status")
     require_enum_labels((), "orders.note")
+
+
+def test_attribute_accepts_an_empty_label() -> None:
+    attribute = EntityAttribute("status", "status", enum_values=("", "pending"))
+    assert attribute.enum_values == ("", "pending")
+
+
+def test_require_enum_labels_rejects_a_repeated_empty_label() -> None:
+    with pytest.raises(GraphError, match="repeat"):
+        require_enum_labels(("", ""), "orders.status")
 
 
 def test_require_enum_labels_names_the_owner_of_a_repeat() -> None:
@@ -44,7 +54,11 @@ def test_labels_from_a_missing_key_are_empty() -> None:
     assert enum_labels_from_list(None, "orders.note") == ()
 
 
-@pytest.mark.parametrize("value", ["pending", {"a": 1}, ["a", ""], ["a", None]])
+def test_labels_from_list_keep_an_empty_label() -> None:
+    assert enum_labels_from_list(["", "a"], "orders.status") == ("", "a")
+
+
+@pytest.mark.parametrize("value", ["pending", {"a": 1}, ["a", "a"], ["a", None]])
 def test_labels_from_list_reject_invalid_values(value: object) -> None:
     with pytest.raises(GraphError, match="orders.status"):
         enum_labels_from_list(value, "orders.status")
