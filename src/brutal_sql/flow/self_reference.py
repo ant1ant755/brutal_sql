@@ -101,7 +101,10 @@ def build_mirror_node(
     )
     attributes = [
         EntityAttribute(
-            name, _readable_name(columns[name]), column_role(table, columns[name])
+            name,
+            _readable_name(columns[name]),
+            column_role(table, columns[name]),
+            columns[name].enum_values,
         )
         for name in names
     ]

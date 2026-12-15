@@ -9,18 +9,38 @@ def _require_name(value: object, field_name: str) -> None:
         raise ValueError(f"{field_name} must be a non-blank string, got {value!r}")
 
 
+def _require_enum_labels(labels: object, column_name: str) -> None:
+    """Raise ValueError unless labels is a tuple of unique non-empty strings."""
+    if not isinstance(labels, tuple) or not all(
+        isinstance(label, str) and label for label in labels
+    ):
+        raise ValueError(
+            f"column {column_name!r} enum_values must be a tuple of non-empty "
+            f"strings, got {labels!r}"
+        )
+    if len(set(labels)) != len(labels):
+        raise ValueError(f"column {column_name!r} enum labels repeat: {labels!r}")
+
+
 @dataclass(frozen=True)
 class ColumnMetadata:
-    """A column: name, SQL type, nullability and optional comment."""
+    """A column: name, SQL type, nullability, optional comment and enum labels.
+
+    enum_values holds the labels of an enum-typed column in their schema
+    order, read from the catalog. Every other column, including free-text
+    category columns, has (): values are never read from table data.
+    """
 
     name: str
     data_type: str
     nullable: bool = True
     comment: str | None = None
+    enum_values: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         _require_name(self.name, "column name")
         _require_name(self.data_type, "data_type")
+        _require_enum_labels(self.enum_values, self.name)
 
 
 @dataclass(frozen=True)

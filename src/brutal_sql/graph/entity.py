@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from brutal_sql.graph.derived_source import DerivedSource
+from brutal_sql.graph.enum_labels import require_enum_labels
 from brutal_sql.graph.errors import (
     AttributeNotFoundError,
     DuplicateEdgeError,
@@ -50,11 +51,14 @@ class EntityAttribute:
     """A column of a table, with a human readable name (e.g. cid -> cookie id).
 
     role says how the column may be used (see ColumnRole); None means not set.
+    enum_values lists the labels of an enum column in their schema order;
+    () for every other column (values are never read from table data).
     """
 
     name: str
     readable_name: str
     role: ColumnRole | None = None
+    enum_values: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         require_text(self.name, "name")
@@ -63,6 +67,7 @@ class EntityAttribute:
             raise GraphError(
                 f"attribute {self.name!r} role must be a ColumnRole, got {self.role!r}"
             )
+        require_enum_labels(self.enum_values, f"attribute {self.name!r}")
 
 
 @dataclass(frozen=True)
