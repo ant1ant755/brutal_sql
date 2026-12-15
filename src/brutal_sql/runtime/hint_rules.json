@@ -1,0 +1,131 @@
+{
+  "rules": [
+    {
+      "name": "sum",
+      "phrases": ["total", "sum", "overall", "spent"],
+      "hints": [{"operator": "agg_fill", "parameters": {"function": "SUM"}}]
+    },
+    {
+      "name": "average",
+      "phrases": ["average", "mean", "typical"],
+      "hints": [{"operator": "agg_fill", "parameters": {"function": "AVG"}}]
+    },
+    {
+      "name": "highest",
+      "phrases": ["highest", "largest", "maximum", "latest", "most recent"],
+      "hints": [
+        {"operator": "agg_fill", "parameters": {"function": "MAX"}},
+        {"operator": "order_by", "parameters": {"direction": "DESC"}}
+      ]
+    },
+    {
+      "name": "lowest",
+      "phrases": ["lowest", "smallest", "minimum", "earliest", "first"],
+      "hints": [
+        {"operator": "agg_fill", "parameters": {"function": "MIN"}},
+        {"operator": "order_by", "parameters": {"direction": "ASC"}}
+      ]
+    },
+    {
+      "name": "top_n",
+      "phrases": ["top {n}", "{n} most", "first {n}"],
+      "hints": [
+        {"operator": "limit", "parameters": {"n": "{n}"}},
+        {"operator": "top_n_per_group", "parameters": {"n": "{n}"}}
+      ]
+    },
+    {
+      "name": "each",
+      "phrases": ["each {word}", "per {word}", "for every {word}"],
+      "hints": [{"operator": "partition_by", "parameters": {"group": "{word}"}}]
+    },
+    {
+      "name": "more_than",
+      "phrases": ["more than", "greater than", "after"],
+      "hints": [
+        {"operator": "where", "parameters": {"comparison": ">"}},
+        {"operator": "having", "parameters": {"comparison": ">"}}
+      ]
+    },
+    {
+      "name": "at_least",
+      "phrases": ["at least"],
+      "hints": [
+        {"operator": "where", "parameters": {"comparison": ">="}},
+        {"operator": "having", "parameters": {"comparison": ">="}}
+      ]
+    },
+    {
+      "name": "less_than",
+      "phrases": ["less than", "fewer than", "before"],
+      "hints": [
+        {"operator": "where", "parameters": {"comparison": "<"}},
+        {"operator": "having", "parameters": {"comparison": "<"}}
+      ]
+    },
+    {
+      "name": "at_most",
+      "phrases": ["at most"],
+      "hints": [
+        {"operator": "where", "parameters": {"comparison": "<="}},
+        {"operator": "having", "parameters": {"comparison": "<="}}
+      ]
+    },
+    {
+      "name": "between",
+      "phrases": ["between"],
+      "hints": [
+        {"operator": "where", "parameters": {"comparison": "BETWEEN"}},
+        {"operator": "having", "parameters": {"comparison": "BETWEEN"}}
+      ]
+    },
+    {
+      "name": "equal_to",
+      "phrases": ["equal to"],
+      "hints": [
+        {"operator": "where", "parameters": {"comparison": "="}},
+        {"operator": "having", "parameters": {"comparison": "="}}
+      ]
+    },
+    {
+      "name": "above_average",
+      "phrases": ["above average"],
+      "hints": [
+        {
+          "operator": "compare_aggregate",
+          "parameters": {"function": "AVG", "direction": "above"}
+        }
+      ]
+    },
+    {
+      "name": "below_average",
+      "phrases": ["below average"],
+      "hints": [
+        {
+          "operator": "compare_aggregate",
+          "parameters": {"function": "AVG", "direction": "below"}
+        }
+      ]
+    },
+    {
+      "name": "ratio",
+      "phrases": ["percentage", "ratio", "share", "proportion"],
+      "hints": [{"operator": "ratio", "parameters": {}}]
+    },
+    {
+      "name": "previous",
+      "phrases": ["previous", "since last"],
+      "hints": [{"operator": "window", "parameters": {"function": "LAG"}}]
+    },
+    {
+      "name": "running_total",
+      "phrases": ["running total", "cumulative"],
+      "hints": [{"operator": "window", "parameters": {"function": "SUM"}}]
+    },
+    {
+      "name": "union",
+      "phrases": ["or"],
+      "hints": [{"operator": "union", "parameters": {}}]
+    }
+  ]
+}
