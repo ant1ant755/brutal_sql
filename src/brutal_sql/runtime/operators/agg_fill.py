@@ -10,13 +10,25 @@ A slot with no fitting hint is expanded to SUM, AVG, MIN and MAX; at most
 MAX_EXPANDED_SLOTS slots are expanded (16 versions), and with more the
 operator does not apply rather than guess.
 
-One application gives one version, so versions(candidate, parameters) lists
-them and apply_all applies each. applies_to is True only when the parameters
-give exactly one version: every slot hinted, or an explicit "functions"
-parameter ({"agg1": "SUM"}). Each version's id ends in "+agg_fill:<variant>",
-the functions in slot order ("avg_sum"). A superlative that ranks the rows
-("which customer spent the most") fills SUM and passes an order_limit hint
-on in AggFillVersion.order_hints, for M5.07.
+Contract with the pipeline (ANT-105). AGG fill can give several versions
+of one candidate, so it must be driven through versions() / apply_all(),
+not through apply() or the registry helper alone:
+
+* has_versions(candidate, parameters) says whether the operator works on the
+  candidate at all (it has readable {aggN} slots, and at most
+  MAX_EXPANDED_SLOTS are expanded). Use it, not applies_to, to decide that
+  AGG fill is "not applicable".
+* versions() lists each way to fill the slots, and apply_all() builds them,
+  each paired with its AggFillVersion. Each id ends in "+agg_fill:<variant>",
+  the functions in slot order ("avg_sum").
+* applies_to is True only for exactly one version (every slot hinted, or an
+  explicit "functions" parameter, {"agg1": "SUM"}), so apply() and
+  apply_if_applicable never pick one of several versions silently.
+* order_hints: a superlative on entity rows ("which customer spent the
+  most") gives two versions, SUM with an order_limit hint for M5.07 (in
+  AggFillVersion.order_hints, with a "sort_column") and plain MAX. A
+  version with order hints therefore always has a sibling, so apply() never
+  drops an ordering: such a candidate always goes through apply_all().
 
 Parameters: "question" (str), "hints" (Hint list; defaults to the question's
 hints) and "functions". The SQL is filled with fill_agg_slots, so only SUM,
@@ -104,8 +116,21 @@ class AggFillOperator(Operator):
             return ()
         return expand_versions(choices)
 
+    def has_versions(
+        self, candidate: Candidate, parameters: OperatorParameters
+    ) -> bool:
+        """Return True if the operator gives at least one version.
+
+        False means AGG fill is not applicable to the candidate. Raises
+        OperatorError as versions does.
+        """
+        return bool(self.versions(candidate, parameters))
+
     def applies_to(self, candidate: Candidate, parameters: OperatorParameters) -> bool:
-        """Return True if the parameters give exactly one version."""
+        """Return True if the parameters give exactly one version.
+
+        False with has_versions True means several versions: use apply_all.
+        """
         return len(self.versions(candidate, parameters)) == 1
 
     def rewrite(self, candidate: Candidate, parameters: OperatorParameters) -> Rewrite:
@@ -177,15 +202,15 @@ def make_version(
 
 
 def expand_versions(choices: Sequence[SlotChoice]) -> tuple[AggFillVersion, ...]:
-    """Return one version per combination of the slots' functions."""
-    order_hints = tuple(
-        choice.order_hint for choice in choices if choice.order_hint is not None
-    )
-    combinations = itertools.product(*(choice.functions for choice in choices))
+    """Return one version per combination of the slots' options.
+
+    Each version carries the order hints of the options it uses.
+    """
+    combinations = itertools.product(*(choice.options for choice in choices))
     return tuple(
         make_version(
-            {choice.slot_id: function for choice, function in zip(choices, picked)},
-            order_hints,
+            {c.slot_id: option.function for c, option in zip(choices, picked)},
+            tuple(o.order_hint for o in picked if o.order_hint is not None),
         )
         for picked in combinations
     )
@@ -207,6 +232,8 @@ def read_functions(
             f"'functions' must be a mapping, got {type(functions).__name__}"
         )
     expected = sorted(slot.slot_id for slot in slots)
+    if not all(isinstance(key, str) for key in functions):
+        raise OperatorError("'functions' must name slots by their ids")
     if sorted(functions) != expected:
         raise OperatorError(f"'functions' must name exactly the slots {expected!r}")
     for slot_id, function in functions.items():

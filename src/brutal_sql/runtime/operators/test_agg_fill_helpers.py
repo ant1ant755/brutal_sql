@@ -7,6 +7,7 @@ import pytest
 from brutal_sql.runtime import Hint, MatchedWords, OperatorError, read_hints
 from brutal_sql.runtime.operators import (
     SlotChoice,
+    SlotOption,
     agg_slot_columns,
     choose_functions,
     mention_spans,
@@ -42,7 +43,8 @@ def test_make_version_tags_functions_in_slot_number_order() -> None:
 
 
 def test_expand_versions_multiplies_the_choices() -> None:
-    choices = [SlotChoice("agg1", ("SUM", "AVG")), SlotChoice("agg2", ("MAX",))]
+    first = SlotChoice("agg1", (SlotOption("SUM"), SlotOption("AVG")))
+    choices = [first, SlotChoice("agg2", (SlotOption("MAX"),))]
     variants = [version.variant for version in expand_versions(choices)]
     assert variants == ["sum_max", "avg_max"]
     assert expand_versions([SlotChoice("agg1", ())]) == ()

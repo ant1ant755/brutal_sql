@@ -136,7 +136,8 @@ def test_one_hinted_and_one_unhinted_slot_give_4_versions() -> None:
     versions = AggFillOperator(shop_graph()).versions(
         candidate, {"question": "average price and quantity of items"}
     )
-    assert len(versions) == 1
+    assert [dict(version.functions)["agg1"] for version in versions] == ["AVG"] * 4
+    assert [v.variant for v in versions] == ["avg_sum", "avg_avg", "avg_min", "avg_max"]
     versions = AggFillOperator(shop_graph()).versions(
         candidate, {"question": "price and quantity", "hints": []}
     )
@@ -144,10 +145,11 @@ def test_one_hinted_and_one_unhinted_slot_give_4_versions() -> None:
 
 
 def test_which_customer_spent_the_most_gives_sum_and_an_order_hint() -> None:
-    question = "which country spent the most"
+    question = "which customer spent the most"
     operator = AggFillOperator(shop_graph())
-    (version,) = operator.versions(AMOUNT_BY_COUNTRY, {"question": question})
+    version, value = operator.versions(AMOUNT_BY_COUNTRY, {"question": question})
     assert dict(version.functions) == {"agg1": "SUM"}
+    assert (dict(value.functions), value.order_hints) == ({"agg1": "MAX"}, ())
     (order,) = version.order_hints
     assert order.operator == "order_limit"
     assert dict(order.parameters) == {
@@ -158,12 +160,14 @@ def test_which_customer_spent_the_most_gives_sum_and_an_order_hint() -> None:
     assert order.matched_text == ("the most",)
 
 
-def test_the_highest_total_amount_stays_max() -> None:
+def test_the_highest_total_amount_tries_max_first_then_ranking() -> None:
     operator = AggFillOperator(shop_graph())
-    question = "the highest total amount per country"
-    (version,) = operator.versions(AMOUNT_BY_COUNTRY, {"question": question})
-    assert dict(version.functions) == {"agg1": "MAX"}
-    assert version.order_hints == ()
+    question = "which country has the highest total amount"
+    value, ranking = operator.versions(AMOUNT_BY_COUNTRY, {"question": question})
+    assert dict(value.functions) == {"agg1": "MAX"}
+    assert value.order_hints == ()
+    assert dict(ranking.functions) == {"agg1": "SUM"}
+    assert dict(ranking.order_hints[0].parameters)["sort_column"] == "agg1"
 
 
 def test_the_most_on_a_single_total_row_stays_max() -> None:

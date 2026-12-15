@@ -3,8 +3,11 @@
 from brutal_sql.runtime.operators.agg_choice import (
     AggHintWord,
     SlotChoice,
+    SlotOption,
     agg_hint_words,
     choose_functions,
+    expanded_choice,
+    is_superlative,
 )
 from brutal_sql.runtime.operators.agg_fill import AggFillOperator, AggFillVersion
 from brutal_sql.runtime.operators.agg_slots import (
@@ -38,6 +41,9 @@ __all__ = [
     "AggHintWord",
     "AggSlotColumn",
     "SlotChoice",
+    "SlotOption",
+    "expanded_choice",
+    "is_superlative",
     "agg_hint_words",
     "agg_slot_columns",
     "choose_functions",

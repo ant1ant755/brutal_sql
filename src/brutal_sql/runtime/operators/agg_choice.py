@@ -8,17 +8,26 @@ slot's column name in the question:
 
 A hint directly before the column's name ("average total amount", only "of"
 or "the" between) wins over a nearer one, so the "total" inside the name
-"total amount" counts only when nothing qualifies the name. A slot whose
-column the question does not name takes the hints no named slot took; if
-they give one function it is used, otherwise the slot is expanded to all
-four functions, and re-scoring (M5.15) picks one.
+"total amount" counts only when nothing qualifies the name. A hint directly
+before (or inside) another slot's column name belongs to that slot only:
+"average price and quantity" is AVG on price, and quantity, with no hint of
+its own, is expanded. A slot whose column the question does not name takes
+the hints no named slot took; one function is used as it is, several mean
+the slot is expanded to all four functions, and re-scoring (M5.15) picks.
 
-A superlative ("the most", "highest") gives MAX or MIN together with an
-order_limit hint on the same words. When it is not directly before the
-slot's column and each row is an entity (a customer, a country), it ranks
-the rows rather than naming a column value: "which customer spent the most"
-is SUM, sorted descending, first row. The slot then takes SUM and passes the
-order_limit hint on (M5.07), with the slot's output column to sort by.
+A superlative is a MAX or MIN hint whose words also gave an order_limit hint
+with n: "the most", "the highest", "the least" (not "first", "latest" or
+"largest", which keep their MAX or MIN and pass no ordering). When each row
+is an entity (a customer, a country), a superlative has two readings, and
+the slot gets both options (design doc, "Ambiguous hints"; ANT-105 DoD 3):
+
+* ranking: SUM (or the slot's other hint), with the order_limit hint passed
+  on for M5.07 and the slot's output column as its sort column. "which
+  customer spent the most" is SUM, sorted descending, first row;
+* value: the superlative's own MAX or MIN ("the highest total amount").
+
+The ranking reading comes first unless the superlative sits directly before
+the slot's column. On a single total row, a superlative is just MAX or MIN.
 """
 
 from collections.abc import Sequence
@@ -54,21 +63,34 @@ class AggHintWord:
 
 
 @dataclass(frozen=True)
-class SlotChoice:
-    """The functions one AGG slot is tried with, and an ordering to pass on.
+class SlotOption:
+    """One function a slot is tried with, and the ordering it passes on."""
 
-    functions has one entry for a chosen slot and four for an expanded one.
-    order_hint is the order_limit hint a superlative passed on, or None.
+    function: str
+    order_hint: Hint | None = None
+
+
+@dataclass(frozen=True)
+class SlotChoice:
+    """The options one AGG slot is tried with.
+
+    options has one entry for a chosen slot, two for a superlative (ranking
+    and value readings) and four for an expanded slot (is_expanded).
     """
 
     slot_id: str
-    functions: tuple[str, ...]
-    order_hint: Hint | None = None
+    options: tuple[SlotOption, ...]
+    is_expanded: bool = False
 
     @property
-    def is_expanded(self) -> bool:
-        """True when the slot is tried with every function."""
-        return len(self.functions) > 1
+    def functions(self) -> tuple[str, ...]:
+        """Return the options' functions, in order."""
+        return tuple(option.function for option in self.options)
+
+
+def expanded_choice(slot_id: str) -> SlotChoice:
+    """Return the choice that tries the slot with SUM, AVG, MIN and MAX."""
+    return SlotChoice(slot_id, tuple(SlotOption(f) for f in EXPANDED), True)
 
 
 def agg_hint_words(hints: Sequence[Hint]) -> list[AggHintWord]:
@@ -99,54 +121,74 @@ def choose_functions(
     """Return the choice for each slot, in slot order (module docstring).
 
     ranks_rows is True when each row of the candidate is an entity, so a
-    superlative ranks the rows rather than picking MAX or MIN. Raises
-    OperatorError as agg_hint_words does.
+    superlative also ranks the rows. Raises OperatorError as agg_hint_words
+    does.
     """
     text = question or ""
     words = agg_hint_words(hints)
     spans = {slot.slot_id: mention_spans(text, slot.names) for slot in slots}
     picked = {
-        slot_id: _nearest(found, words, text)
+        slot_id: _nearest(slot_id, spans, words, text)
         for slot_id, found in spans.items()
-        if found and words
+        if found
     }
     free = [word for word in words if word not in picked.values()]
     return tuple(
-        _slot_choice(slot, spans[slot.slot_id], picked, free, text, ranks_rows)
+        (
+            _named_choice(
+                slot, spans[slot.slot_id], picked.get(slot.slot_id), text, ranks_rows
+            )
+            if spans[slot.slot_id]
+            else _free_choice(slot, free, ranks_rows)
+        )
         for slot in slots
     )
 
 
-def _slot_choice(
+def is_superlative(word: AggHintWord) -> bool:
+    """Return True for MAX or MIN whose ordering keeps the first n rows."""
+    return (
+        word.function in RANKING_FUNCTIONS
+        and word.order_hint is not None
+        and "n" in word.order_hint.parameters
+    )
+
+
+def _named_choice(
     slot: AggSlotColumn,
     spans: list[Span],
-    picked: dict[str, AggHintWord],
-    free: list[AggHintWord],
+    word: AggHintWord | None,
     question: str,
     ranks_rows: bool,
 ) -> SlotChoice:
-    """Return one slot's choice: from its nearest hint, or from the free ones."""
-    if spans:
-        word = picked.get(slot.slot_id)
-        if word is None:
-            return SlotChoice(slot.slot_id, EXPANDED)
-        ranks = ranks_rows and not _is_directly_before(word.words, spans, question)
-        return _resolved(slot, word, ranks)
-    resolved = [_resolved(slot, word, ranks_rows) for word in free]
-    if len({choice.functions for choice in resolved}) != 1:
-        return SlotChoice(slot.slot_id, EXPANDED)
-    return next((choice for choice in resolved if choice.order_hint), resolved[0])
+    """Return the choice of a slot the question names, from its hint word."""
+    if word is None:
+        return expanded_choice(slot.slot_id)
+    if not (ranks_rows and is_superlative(word)):
+        return SlotChoice(slot.slot_id, (SlotOption(word.function),))
+    ranking = SlotOption("SUM", _sort_by(word.order_hint, slot))
+    value = SlotOption(word.function)
+    if _is_directly_before(word.words, spans, question):
+        return SlotChoice(slot.slot_id, (value, ranking))
+    return SlotChoice(slot.slot_id, (ranking, value))
 
 
-def _resolved(slot: AggSlotColumn, word: AggHintWord, ranks: bool) -> SlotChoice:
-    """Return the slot's choice for one hint word.
-
-    With ranks, a superlative with an ordering gives SUM and passes the
-    ordering on; otherwise the word's own function is used.
-    """
-    if ranks and word.function in RANKING_FUNCTIONS and word.order_hint is not None:
-        return SlotChoice(slot.slot_id, ("SUM",), _sort_by(word.order_hint, slot))
-    return SlotChoice(slot.slot_id, (word.function,))
+def _free_choice(
+    slot: AggSlotColumn, free: list[AggHintWord], ranks_rows: bool
+) -> SlotChoice:
+    """Return the choice of a slot the question does not name."""
+    superlatives = [word for word in free if ranks_rows and is_superlative(word)]
+    plain = {word.function for word in free if word not in superlatives}
+    if len(plain) > 1 or not (plain or superlatives):
+        return expanded_choice(slot.slot_id)
+    base = next(iter(plain), "SUM")
+    if not superlatives:
+        return SlotChoice(slot.slot_id, (SlotOption(base),))
+    first = superlatives[0]
+    options = [SlotOption(base, _sort_by(first.order_hint, slot))]
+    if first.function != base:
+        options.append(SlotOption(first.function))
+    return SlotChoice(slot.slot_id, tuple(options))
 
 
 def _sort_by(hint: Hint, slot: AggSlotColumn) -> Hint:
@@ -157,15 +199,38 @@ def _sort_by(hint: Hint, slot: AggSlotColumn) -> Hint:
     return Hint(hint.operator, MappingProxyType(parameters), hint.words, hint.rule)
 
 
-def _nearest(spans: list[Span], words: list[AggHintWord], question: str) -> AggHintWord:
-    """Return the hint word for a named column (module docstring)."""
-    direct = [
-        word for word in words if _is_directly_before(word.words, spans, question)
+def _nearest(
+    slot_id: str,
+    spans: dict[str, list[Span]],
+    words: list[AggHintWord],
+    question: str,
+) -> AggHintWord | None:
+    """Return the hint word for a named column, or None (module docstring).
+
+    A word directly before or inside another slot's mention is left to it.
+    """
+    own = spans[slot_id]
+    others = [
+        span for other, found in spans.items() if other != slot_id for span in found
     ]
+    usable = [
+        word
+        for word in words
+        if _is_directly_before(word.words, own, question)
+        or not _claims(word.words, others, question)
+    ]
+    direct = [w for w in usable if _is_directly_before(w.words, own, question)]
     return min(
-        direct or words,
-        key=lambda word: (_distance(word.words, spans), word.words.start),
+        direct or usable,
+        key=lambda word: (_distance(word.words, own), word.words.start),
+        default=None,
     )
+
+
+def _claims(words: MatchedWords, spans: list[Span], question: str) -> bool:
+    """Return True if words sit directly before or inside one of spans."""
+    inside = any(start <= words.start and words.end <= end for start, end in spans)
+    return inside or _is_directly_before(words, spans, question)
 
 
 def _is_directly_before(words: MatchedWords, spans: list[Span], question: str) -> bool:

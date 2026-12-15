@@ -67,7 +67,7 @@ def test_which_customer_spent_the_most_fills_sum_on_joins_shop(
     graph: Graph, by_country: Candidate, connection: Connection
 ) -> None:
     question = {"question": "which country spent the most"}
-    ((filled, version),) = AggFillOperator(graph).apply_all(by_country, question)
+    (filled, version), _ = AggFillOperator(graph).apply_all(by_country, question)
     assert dict(version.order_hints[0].parameters)["sort_column"] == "agg1"
     assert run(connection, filled)["UK"] == Decimal("14.50")
 
@@ -83,3 +83,24 @@ def test_four_unhinted_versions_all_run_on_joins_shop(
         "min": Decimal("7.00"),
         "max": Decimal("7.50"),
     }
+
+
+def test_which_customer_spent_the_most_on_a_customer_grouped_candidate(
+    graph: Graph, connection: Connection
+) -> None:
+    by_customer = next(
+        c
+        for c in build_candidates(graph, 2, 1, 1, 1)
+        if c.output_columns == ("orders.customer_id", "agg1")
+        and 'SUM("orders"."total_amount")' in c.sql_template.replace("{agg1}", "SUM")
+    )
+    question = {"question": "which customer spent the most"}
+    built = AggFillOperator(graph).apply_all(by_customer, question)
+    assert [version.variant for _, version in built] == ["sum", "max"]
+    (order,) = built[0][1].order_hints
+    assert dict(order.parameters) == {
+        "direction": "DESC",
+        "n": 1,
+        "sort_column": "agg1",
+    }
+    assert run(connection, built[0][0]) == {1: Decimal("14.50"), 3: Decimal("0.00")}

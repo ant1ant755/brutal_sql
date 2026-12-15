@@ -55,12 +55,12 @@ def test_an_unnamed_slot_takes_the_free_hint() -> None:
 
 
 def test_an_unnamed_slot_with_two_free_functions_is_expanded() -> None:
-    choices = choose("the lowest and the average, per category")
+    choices = choose("lowest and average, per category")
     assert choices == [("SUM", "AVG", "MIN", "MAX")] * 2
 
 
 def test_superlative_ranks_rows_only_when_rows_are_entities() -> None:
-    assert choose("which category sold the most") == [("SUM",), ("SUM",)]
+    assert choose("which category sold the most") == [("SUM", "MAX")] * 2
     assert choose("which category sold the most", ranks_rows=False) == [
         ("MAX",),
         ("MAX",),
