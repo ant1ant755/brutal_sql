@@ -82,3 +82,19 @@ def test_functions_with_a_key_that_is_not_a_string_raise() -> None:
     operator = AggFillOperator(shop_graph())
     with pytest.raises(OperatorError, match="by their ids"):
         operator.versions(AMOUNT_BY_COUNTRY, {"functions": {1: "SUM", "agg1": "SUM"}})
+
+
+def test_a_single_version_with_an_ordering_is_not_applied_directly() -> None:
+    operator = AggFillOperator(shop_graph())
+    parameters = {"question": "which country has the maximum spend, the most"}
+    (version,) = operator.versions(AMOUNT_BY_COUNTRY, parameters)
+    assert version.variant == "max" and len(version.order_hints) == 1
+    assert operator.applies_to(AMOUNT_BY_COUNTRY, parameters) is False
+    with pytest.raises(OperatorError, match="use apply_all"):
+        operator.rewrite(AMOUNT_BY_COUNTRY, parameters)
+
+
+def test_a_single_plain_version_still_applies() -> None:
+    operator = AggFillOperator(shop_graph())
+    parameters = {"question": "largest total amount per country"}
+    assert operator.applies_to(AMOUNT_BY_COUNTRY, parameters) is True

@@ -21,14 +21,16 @@ not through apply() or the registry helper alone:
 * versions() lists each way to fill the slots, and apply_all() builds them,
   each paired with its AggFillVersion. Each id ends in "+agg_fill:<variant>",
   the functions in slot order ("avg_sum").
-* applies_to is True only for exactly one version (every slot hinted, or an
-  explicit "functions" parameter, {"agg1": "SUM"}), so apply() and
-  apply_if_applicable never pick one of several versions silently.
+* applies_to is True only for exactly one version with no order hints
+  (every slot hinted, or an explicit "functions" parameter, {"agg1":
+  "SUM"}), so apply() and apply_if_applicable never pick one of several
+  versions silently.
 * order_hints: a superlative on entity rows ("which customer spent the
   most") gives two versions, SUM with an order_limit hint for M5.07 (in
-  AggFillVersion.order_hints, with a "sort_column") and plain MAX. A
-  version with order hints therefore always has a sibling, so apply() never
-  drops an ordering: such a candidate always goes through apply_all().
+  AggFillVersion.order_hints, with a "sort_column") and plain MAX.
+  applies_to is False whenever a version carries order hints, so apply()
+  and the registry helper never drop an ordering: such a candidate always
+  goes through apply_all().
 
 Parameters: "question" (str), "hints" (Hint list; defaults to the question's
 hints) and "functions". The SQL is filled with fill_agg_slots, so only SUM,
@@ -127,11 +129,12 @@ class AggFillOperator(Operator):
         return bool(self.versions(candidate, parameters))
 
     def applies_to(self, candidate: Candidate, parameters: OperatorParameters) -> bool:
-        """Return True if the parameters give exactly one version.
+        """Return True if the parameters give one version with no order hints.
 
-        False with has_versions True means several versions: use apply_all.
+        False with has_versions True means several versions, or an ordering
+        to pass on: use apply_all.
         """
-        return len(self.versions(candidate, parameters)) == 1
+        return single_plain_version(self.versions(candidate, parameters))
 
     def rewrite(self, candidate: Candidate, parameters: OperatorParameters) -> Rewrite:
         """Return the filled SQL, the slots left and the reworded sentence.
@@ -139,10 +142,10 @@ class AggFillOperator(Operator):
         Raises OperatorError unless the parameters give exactly one version.
         """
         found = self.versions(candidate, parameters)
-        if len(found) != 1:
+        if not single_plain_version(found):
             raise OperatorError(
-                f"operator 'agg_fill' gives {len(found)} versions of "
-                f"{candidate.candidate_id!r}; use apply_all or pass 'functions'"
+                f"operator 'agg_fill' gives {len(found)} versions (or an "
+                f"ordering) for {candidate.candidate_id!r}; use apply_all"
             )
         return self._rewrite_for(candidate, found[0])
 
@@ -183,6 +186,11 @@ class AggFillOperator(Operator):
             sentence=sentence,
             variant=version.variant,
         )
+
+
+def single_plain_version(versions: Sequence[AggFillVersion]) -> bool:
+    """Return True for exactly one version that passes no ordering on."""
+    return len(versions) == 1 and not versions[0].order_hints
 
 
 def ranks_rows(candidate: Candidate) -> bool:
