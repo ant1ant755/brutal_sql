@@ -149,16 +149,6 @@ class Operator(ABC):
         """
         return self.apply_with_values(candidate, parameters)[0]
 
-    def _apply_checked(
-        self, candidate: Candidate, parameters: OperatorParameters
-    ) -> Candidate:
-        """Apply the operator to a candidate it is known to apply to.
-
-        The registry calls this after its own applies_to check, so the check
-        runs once.
-        """
-        return self._build(candidate, self._checked_rewrite(candidate, parameters))
-
     def apply_with_values(
         self, candidate: Candidate, parameters: OperatorParameters
     ) -> tuple[Candidate, dict[str, object]]:
@@ -179,7 +169,11 @@ class Operator(ABC):
     def _checked_rewrite(
         self, candidate: Candidate, parameters: OperatorParameters
     ) -> Rewrite:
-        """Return the operator's rewrite, after checking its name and type."""
+        """Return the operator's rewrite, after checking its name and type.
+
+        The registry calls this after its own applies_to check, so the check
+        runs once.
+        """
         require_operator_name(self.name)
         rewrite = self.rewrite(candidate, parameters)
         if not isinstance(rewrite, Rewrite):

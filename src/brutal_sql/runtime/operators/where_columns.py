@@ -19,7 +19,7 @@ and no output column is chosen.
 """
 
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 
 from brutal_sql.graph import ColumnRole, EntityAttribute, Graph, TableColumn
 from brutal_sql.runtime.hints import MatchedWords
@@ -64,30 +64,30 @@ def choose_column(
     if not fitting:
         return None
     ranked = [
-        (_nearest(question, mention_names(item), value_span(value)), index, item)
+        (nearest_mention(question, mention_names(item), value_span(value)), index, item)
         for index, item in enumerate(fitting)
     ]
     distance, _, best = min(ranked, key=lambda entry: (entry[0], entry[1]))
-    if named_elsewhere(graph, fitting, value, question, distance):
+    shown = {item.column for item in fitting}
+    if named_elsewhere(graph, shown, value, question, distance):
         return None
     return best
 
 
 def named_elsewhere(
     graph: Graph | None,
-    fitting: Sequence[OutputItem],
+    shown: Collection[TableColumn],
     value: Value,
     question: str | None,
     distance: int = FAR,
 ) -> bool:
     """Return True if the question names, nearer the value than distance, a
-    graph column of the value's role that no fitting output column reads."""
+    graph column of the value's role other than the shown columns."""
     role = KIND_ROLES.get(value.kind)
     if graph is None or question is None or role is None:
         return False
-    shown = {item.column for item in fitting}
     others = [
-        _nearest(question, _attribute_names(attribute), value_span(value))
+        nearest_mention(question, _attribute_names(attribute), value_span(value))
         for node in graph.nodes
         for attribute in node.attributes
         if attribute.role is role
@@ -118,7 +118,9 @@ def _attribute_names(attribute: EntityAttribute) -> tuple[str, ...]:
     return (readable_name(attribute.readable_name), readable_name(attribute.name))
 
 
-def _nearest(question: str | None, names: Sequence[str], words: MatchedWords) -> int:
+def nearest_mention(
+    question: str | None, names: Sequence[str], words: MatchedWords
+) -> int:
     """Return the gap from the value to the nearest mention of names, or FAR."""
     if question is None:
         return FAR

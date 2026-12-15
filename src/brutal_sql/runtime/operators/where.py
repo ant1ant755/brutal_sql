@@ -86,7 +86,7 @@ class WhereOperator(Operator):
         if value is None:
             return None
         if has_open_slot(candidate):
-            return bind_open_slot(candidate, value)
+            return bind_open_slot(candidate, value, question, self._graph)
         items = filterable_items(self._graph, candidate)
         item = choose_column(items, value, question, self._graph)
         if item is None:

@@ -3,7 +3,13 @@
 import pytest
 
 from brutal_sql.candidates import Candidate, fill_candidate
-from brutal_sql.runtime import Operator, OperatorError, OperatorParameters, Rewrite
+from brutal_sql.runtime import (
+    Operator,
+    OperatorError,
+    OperatorParameters,
+    OperatorRegistry,
+    Rewrite,
+)
 from brutal_sql.runtime.test_operator import MORE_THAN, LimitOperator
 
 
@@ -63,7 +69,7 @@ def test_apply_with_values_raises_when_the_operator_does_not_apply() -> None:
 def test_rewrite_rejects_bound_values_that_are_not_its_slots(
     bound_values: object,
 ) -> None:
-    with pytest.raises(OperatorError, match="bound_values") as raised:
+    with pytest.raises(OperatorError, match="bound_values"):
         Rewrite(
             sql_template=MORE_THAN.sql_template,
             slots=MORE_THAN.slots,
@@ -71,10 +77,31 @@ def test_rewrite_rejects_bound_values_that_are_not_its_slots(
             phrase="",
             bound_values=bound_values,  # type: ignore[arg-type]
         )
-    assert "secret-9183" not in str(raised.value)
 
 
 def test_rewrite_messages_never_repeat_a_bound_value() -> None:
     with pytest.raises(OperatorError) as raised:
         Rewrite("SELECT 1", (), (), "", bound_values=(("value1", "secret-9183"),))
     assert "secret-9183" not in str(raised.value), "message repeats a value"
+
+
+def test_registry_returns_the_values_with_the_candidate() -> None:
+    registry = OperatorRegistry()
+    registry.register(BindOperator())
+    candidate, values = registry.apply_with_values_if_applicable(
+        "bind", MORE_THAN, {"n": 3}
+    )
+    assert values == {"value1": 3}
+    assert registry.apply_if_applicable("bind", MORE_THAN, {"n": 3}) == candidate
+
+
+def test_registry_gives_none_when_the_operator_does_not_apply() -> None:
+    registry = OperatorRegistry()
+    registry.register(BindOperator())
+    plain = MORE_THAN.__class__(
+        **{**MORE_THAN.__dict__, "slots": (), "value_slots": ()}
+        | {"sql_template": 'SELECT "c"."id"\nFROM "s"."c" AS "c"'}
+    )
+    assert registry.apply_with_values_if_applicable("bind", plain, {}) is None
+    with pytest.raises(OperatorError, match="no operator named"):
+        registry.apply_with_values_if_applicable("nope", MORE_THAN, {})

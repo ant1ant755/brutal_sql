@@ -45,3 +45,26 @@ def test_a_value_of_another_comparison_leaves_the_candidate_alone(
     question = "customers with at most 1 orders"
     parameters = {"value": extract_values(question, graph)[0], "question": question}
     assert WhereOperator(graph).applies_to(open_candidate, parameters) is False
+
+
+def test_values_named_for_other_columns_leave_open_slots_alone(
+    joins_shop_schema: ConnectionSettings,
+) -> None:
+    graph = extend_with_derived_nodes(annotated_shop(joins_shop_schema))
+    candidates = build_candidates(graph, 2, 1, 1, 1, searchable=True)
+    complaints = next(
+        c
+        for c in candidates
+        if c.sentence == "customer with number of complaints greater than ___."
+    )
+    recursive = [c for c in candidates if c.sql_template.startswith("WITH")]
+    assert recursive
+    operator = WhereOperator(graph)
+    for question, targets in (
+        ("orders with total amount more than 100", [complaints]),
+        ("employees with salary 50000", recursive),
+    ):
+        value = extract_values(question, graph)[0]
+        parameters = {"value": value, "question": question}
+        for candidate in targets:
+            assert not operator.applies_to(candidate, parameters), question

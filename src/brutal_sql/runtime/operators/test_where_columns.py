@@ -58,7 +58,7 @@ def test_a_graph_column_named_nearer_the_value_takes_it() -> None:
     items = output_items(shop_graph(), COUNT_BY_CUSTOMER)
     question = "orders with discount more than 7"
     value = extract_values(question, shop_graph())[0]
-    assert named_elsewhere(shop_graph(), items[1:], value, question)
+    assert named_elsewhere(shop_graph(), {items[1].column}, value, question)
     assert choose_column(items, value, question, shop_graph()) is None
 
 
@@ -68,8 +68,8 @@ def test_a_named_output_column_is_not_taken_away() -> None:
     question = "orders with total amount more than 7, no discount"
     value = extract_values(question, graph)[0]
     assert choose_column(items, value, question, graph).name == "orders.total_amount"
-    assert not named_elsewhere(graph, items[1:], value, None)
-    assert not named_elsewhere(None, items[1:], value, question)
+    assert not named_elsewhere(graph, {items[1].column}, value, None)
+    assert not named_elsewhere(None, {items[1].column}, value, question)
     assert choose_column(items, value, None, graph).name == "orders.total_amount"
 
 
