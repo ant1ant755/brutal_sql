@@ -13,6 +13,7 @@ from brutal_sql.graph.entity import (
     EntityNode,
     TableType,
 )
+from brutal_sql.graph.enum_labels import enum_labels_from_list
 from brutal_sql.graph.errors import GraphError
 from brutal_sql.graph.mirror import MirrorSource, RowFilter
 from brutal_sql.graph.schema_graph import Graph
@@ -36,20 +37,25 @@ def _node_to_dict(node: EntityNode) -> dict[str, Any]:
     """Return one node with its attributes and edges as plain dicts."""
     return {
         "name": node.name,
-        "attributes": [
-            {
-                "name": attribute.name,
-                "readable_name": attribute.readable_name,
-                "role": None if attribute.role is None else attribute.role.value,
-            }
-            for attribute in node.attributes
-        ],
+        "attributes": [_attribute_to_dict(attribute) for attribute in node.attributes],
         "edges": [_edge_to_dict(edge) for edge in node.edges],
         "mirror_of": _mirror_to_dict(node.mirror_of),
         "table_type": None if node.table_type is None else node.table_type.value,
         "primary_key": list(node.primary_key),
         "derived_from": _derived_to_dict(node.derived_from),
     }
+
+
+def _attribute_to_dict(attribute: EntityAttribute) -> dict[str, Any]:
+    """Return one attribute; enum_values is written only when it has labels."""
+    data: dict[str, Any] = {
+        "name": attribute.name,
+        "readable_name": attribute.readable_name,
+        "role": None if attribute.role is None else attribute.role.value,
+    }
+    if attribute.enum_values:
+        data["enum_values"] = list(attribute.enum_values)
+    return data
 
 
 def _derived_to_dict(source: DerivedSource | None) -> dict[str, Any] | None:
@@ -127,9 +133,11 @@ def _node_from_dict(data: dict[str, Any]) -> EntityNode:
 
 
 def _attribute_from_dict(node_name: str, data: dict[str, Any]) -> EntityAttribute:
-    """Rebuild one attribute of node_name with its role."""
-    role = _role_from_value(data.get("role"), f"{node_name}.{data['name']}")
-    return EntityAttribute(data["name"], data["readable_name"], role)
+    """Rebuild one attribute of node_name with its role and enum labels."""
+    owner = f"{node_name}.{data['name']}"
+    role = _role_from_value(data.get("role"), owner)
+    labels = enum_labels_from_list(data.get("enum_values"), owner)
+    return EntityAttribute(data["name"], data["readable_name"], role, labels)
 
 
 def _derived_from_dict(data: dict[str, Any] | None) -> DerivedSource | None:

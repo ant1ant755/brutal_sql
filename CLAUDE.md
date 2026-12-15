@@ -72,7 +72,8 @@ Screenshots and videos go in `screenshots/` (gitignored).
 - `src/brutal_sql/db/` — database access: `ConnectionSettings` (credentials kept out of
   `repr` and messages), `mask_credentials` for driver error text, table metadata records,
   and the Postgres fetcher that reads columns, primary keys, indexes and foreign keys of a
-  schema via SQLAlchemy `inspect()`.
+  schema via SQLAlchemy `inspect()`, plus the labels of enum-typed columns (from the
+  catalog only; they travel to `EntityAttribute.enum_values` and the graph JSON).
 - `src/brutal_sql/flow/` — end-to-end flows that tie the packages together: fetch a schema's
   table metadata from the database (`db`) and convert it into the entity graph (`graph`),
   e.g. `fetch_schema_graph(settings)`. Failures are wrapped in `ProcessingError`.

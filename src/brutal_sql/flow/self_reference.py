@@ -90,7 +90,6 @@ def build_mirror_node(
     referenced row, e.g. managers.id -> employee.id, managers.name -> employee.name.
     Raises ProcessingError if the key is not self-referencing.
     """
-    columns = {column.name: column for column in table.columns}
     names = mirror_column_names(table, foreign_key)
     source = MirrorSource(
         table.name,
@@ -99,18 +98,29 @@ def build_mirror_node(
         tuple((name, name) for name in names),
         RowFilter.ONLY_REFERENCED_ROWS,
     )
-    attributes = [
-        EntityAttribute(
-            name, _readable_name(columns[name]), column_role(table, columns[name])
-        )
-        for name in names
-    ]
     return EntityNode(
         mirror_table_name(source.referencing_column),
-        attributes,
+        _mirror_attributes(table, names),
         mirror_of=source,
         primary_key=tuple(foreign_key.referred_column_names),
     )
+
+
+def _mirror_attributes(table: TableMetadata, names: list[str]) -> list[EntityAttribute]:
+    """Return one attribute per mirror column, copied from table's column of that name.
+
+    Each keeps the column's readable name, default role and enum labels.
+    """
+    columns = {column.name: column for column in table.columns}
+    return [
+        EntityAttribute(
+            name,
+            _readable_name(columns[name]),
+            column_role(table, columns[name]),
+            columns[name].enum_values,
+        )
+        for name in names
+    ]
 
 
 def _require_free_name(graph: Graph, mirror: EntityNode, table_name: str) -> None:

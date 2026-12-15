@@ -3,7 +3,7 @@
 import logging
 from typing import Any
 
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import Enum, create_engine, inspect
 from sqlalchemy.engine import Engine, Inspector
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -76,16 +76,30 @@ def read_table_metadata(
 def _read_columns(
     inspector: Inspector, schema_name: str, table_name: str
 ) -> tuple[ColumnMetadata, ...]:
-    """Read each column's name, compiled Postgres type, nullability and comment."""
+    """Read each column's name, compiled type, nullability, comment and labels."""
     return tuple(
         ColumnMetadata(
             name=column["name"],
             data_type=column["type"].compile(dialect=inspector.dialect),
             nullable=bool(column["nullable"]),
             comment=column.get("comment"),
+            enum_values=enum_labels_of(column["type"]),
         )
         for column in inspector.get_columns(table_name, schema=schema_name)
     )
+
+
+def enum_labels_of(column_type: object) -> tuple[str, ...]:
+    """Return the labels of an enum column type in their schema order, else ().
+
+    The Postgres inspector reads the labels from the catalog (pg_enum, in
+    enumsortorder order), never from table rows. Every label is kept, even an
+    empty one. Arrays of enums, domains over enums and free-text types give ():
+    reading distinct values from data is out of scope.
+    """
+    if isinstance(column_type, Enum):
+        return tuple(column_type.enums)
+    return ()
 
 
 def _read_indexes(

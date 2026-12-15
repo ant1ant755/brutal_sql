@@ -31,11 +31,15 @@ def readable_name_for(column: ColumnMetadata) -> str:
 def build_entity_node(table: TableMetadata) -> EntityNode:
     """Return a node for the table, one attribute per column, with no edges yet.
 
-    Each attribute gets its default role (see graph.column_roles).
+    Each attribute gets its default role (see graph.column_roles) and the
+    column's enum labels, if it has any.
     """
     attributes = [
         EntityAttribute(
-            column.name, readable_name_for(column), column_role(table, column)
+            column.name,
+            readable_name_for(column),
+            column_role(table, column),
+            column.enum_values,
         )
         for column in table.columns
     ]
