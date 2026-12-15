@@ -7,9 +7,12 @@
 Only the standard library is used. An ISO date that is not a real day
 ("2024-02-30") is not a date. A four-digit year from 1900 to 2099 is a date
 only right after a date word (in, during, after, before, since, until,
-from, between), or as the second year of "2020 and 2023" / "2020 to 2023"
-whose first year is a date; anywhere else ("more than 2023 orders") it is a
-number. Month abbreviations and day + month dates are not read.
+from, between), or right after another date and "and" / "to" ("between
+2020 and 2023", "between March 2024 and 2025", "2024-01-01 to 2025"), so
+both ends of a range are dates; anywhere else ("more than 2023 orders") it
+is a number. Dates joined to digits by ",", ":" or "/" ("2024/03/01",
+"2024-03-01T10:00") are not read. Only ASCII digits count. Month
+abbreviations and day + month dates are not read.
 """
 
 import calendar
@@ -19,13 +22,17 @@ from datetime import date
 from brutal_sql.runtime.value_model import DateRange, Value, ValueKind, words_of
 
 MONTHS = tuple(name.lower() for name in calendar.month_name[1:])
-YEAR_TEXT = r"(?:19|20)\d{2}"
-ISO_DATE = re.compile(r"(?<![\w.-])([1-9]\d{3})-(\d{2})-(\d{2})(?![\w-]|\.\d)")
-MONTH_YEAR = re.compile(
-    r"(?<!\w)(" + "|".join(MONTHS) + r")\s+(" + YEAR_TEXT + r")(?![\w-]|\.\d)",
-    re.IGNORECASE,
+YEAR_TEXT = r"(?:19|20)[0-9]{2}"
+DIGIT_BEFORE = r"(?<![\w.-])(?<![0-9][,:/])"
+DIGIT_AFTER = r"(?![\w-]|[.,:/][0-9])"
+ISO_DATE = re.compile(
+    DIGIT_BEFORE + r"([1-9][0-9]{3})-([0-9]{2})-([0-9]{2})" + DIGIT_AFTER, re.ASCII
 )
-YEAR = re.compile(r"(?<![\w.-])(" + YEAR_TEXT + r")(?![\w-]|\.\d)")
+MONTH_YEAR = re.compile(
+    r"(?<!\w)(" + "|".join(MONTHS) + r")\s+(" + YEAR_TEXT + r")" + DIGIT_AFTER,
+    re.IGNORECASE | re.ASCII,
+)
+YEAR = re.compile(DIGIT_BEFORE + r"(" + YEAR_TEXT + r")" + DIGIT_AFTER, re.ASCII)
 YEAR_WORDS = frozenset("in during after before since until from between".split())
 WORD_BEFORE = re.compile(r"(\w+)\s+$")
 YEAR_LINK = re.compile(r"\s+(?:and|to)\s+$", re.IGNORECASE)
@@ -39,7 +46,7 @@ def find_dates(question: str) -> list[Value]:
         if (value := _iso_value(question, match)) is not None
     ]
     found += [_month_value(question, match) for match in MONTH_YEAR.finditer(question)]
-    found += _year_values(question)
+    found += _year_values(question, found)
     return sorted(found, key=lambda value: value.words.start)
 
 
@@ -63,12 +70,15 @@ def _month_value(question: str, match: re.Match[str]) -> Value:
     return Value(ValueKind.DATE, DateRange(date(year, month, 1), following), words)
 
 
-def _year_values(question: str) -> list[Value]:
-    """Return the years of the question that follow a date word."""
+def _year_values(question: str, dates: list[Value]) -> list[Value]:
+    """Return the years that follow a date word, or a date and "and"/"to".
+
+    dates are the dates already found (ISO and month + year).
+    """
     years: list[Value] = []
     for match in YEAR.finditer(question):
         before = question[: match.start()]
-        if _follows_date_word(before) or _continues_years(before, years):
+        if _follows_date_word(before) or _continues_dates(before, dates + years):
             year = int(match.group(1))
             span = DateRange(date(year, 1, 1), date(year + 1, 1, 1))
             years.append(Value(ValueKind.DATE, span, words_of(question, *match.span())))
@@ -81,7 +91,7 @@ def _follows_date_word(before: str) -> bool:
     return bool(word and word.group(1).lower() in YEAR_WORDS)
 
 
-def _continues_years(before: str, years: list[Value]) -> bool:
-    """Return True if a year follows a year date and "and" or "to"."""
+def _continues_dates(before: str, dates: list[Value]) -> bool:
+    """Return True if a year follows a date of any form and "and" or "to"."""
     link = YEAR_LINK.search(before)
-    return bool(link and years and years[-1].words.end == link.start())
+    return bool(link and any(day.words.end == link.start() for day in dates))

@@ -89,3 +89,7 @@ def test_a_where_hint_with_an_unknown_comparison_is_ignored() -> None:
 
 def test_no_values_gives_an_empty_list() -> None:
     assert pair_comparisons("more than", [], read_hints("more than")) == []
+
+
+def test_between_pairs_only_the_first_two_values() -> None:
+    assert paired("between 5 and 10 and 20") == [(5, ">="), (10, "<="), (20, None)]

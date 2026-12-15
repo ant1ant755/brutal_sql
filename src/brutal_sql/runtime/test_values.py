@@ -170,3 +170,21 @@ def test_invalid_input_is_rejected_without_repeating_it(
     with pytest.raises(OperatorError, match=message) as raised:
         extract_values(question, graph, hints)  # type: ignore[arg-type]
     assert "secret" not in str(raised.value), "message repeats the input"
+
+
+def test_between_a_month_and_a_year_pairs_two_dates() -> None:
+    assert summary("orders between March 2024 and 2025") == [
+        (ValueKind.DATE, DateRange(date(2024, 3, 1), date(2024, 4, 1)), ">="),
+        (ValueKind.DATE, DateRange(date(2025, 1, 1), date(2026, 1, 1)), "<="),
+    ]
+
+
+def test_between_values_of_different_kinds_pairs_nothing() -> None:
+    assert summary("between March 2024 and 7") == [
+        (ValueKind.DATE, DateRange(date(2024, 3, 1), date(2024, 4, 1)), None),
+        (ValueKind.NUMBER, 7, None),
+    ]
+
+
+def test_more_than_1000_with_a_comma_gives_no_wrong_number() -> None:
+    assert summary("more than 1,000 orders") == []

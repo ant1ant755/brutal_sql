@@ -8,6 +8,11 @@ table data is read. A label matches whole-word and case-insensitive:
 A label that several columns have returns all of them, mirror columns
 included, in graph order. When labels overlap ("shipped" inside "partially
 shipped") the longest match wins. Empty labels are never matched.
+
+Whole-word matching means a short or common label ("in", "a", "new")
+also matches ordinary words of the question. The WHERE operator (M5.05)
+must tolerate such stray matches: it keeps only labels on the candidate's
+columns, and the re-score decides between the versions.
 """
 
 import re

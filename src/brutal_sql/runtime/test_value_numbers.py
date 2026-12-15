@@ -83,3 +83,31 @@ def test_numbers_are_ordered_by_position() -> None:
 def test_no_number_gives_an_empty_list() -> None:
     assert find_numbers("orders with status pending") == []
     assert find_numbers("") == []
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "more than 1,000 orders",
+        "after 3:30",
+        "since 2024/03/01",
+        "after 2024-03-01T10:00",
+        "ratio 3/4",
+    ],
+)
+def test_digits_joined_by_comma_colon_or_slash_are_not_read(question: str) -> None:
+    assert numbers(question) == []
+
+
+@pytest.mark.parametrize(
+    "question, expected",
+    [("orders 3, 4 and 5", [3, 4, 5]), ("at 3: then 4/", [3, 4]), ("x,3", [3])],
+)
+def test_a_comma_colon_or_slash_without_a_digit_keeps_the_number(
+    question: str, expected: list[int]
+) -> None:
+    assert numbers(question) == expected
+
+
+def test_only_ascii_digits_are_numbers() -> None:
+    assert numbers("more than ১২ orders") == []

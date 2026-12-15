@@ -5,9 +5,11 @@
     "at least twelve items" -> 12
 
 A number must stand on its own: "3rd", "1st", "Q3", "v2", "1.2.3" and the
-parts of "2024-13-45" or "10-20" are not numbers. Negative numbers and
-thousands separators are not read. Integers are int and decimals Decimal,
-never float, so a value keeps the exact digits of the question.
+parts of "2024-13-45" or "10-20" are not numbers. Digits joined to other
+digits by ",", ":" or "/" ("1,000", "3:30", "2024/03/01") are not read at
+all, so they never give a wrong, smaller number. Negative numbers are not
+read either. Only ASCII digits count. Integers are int and decimals
+Decimal, never float, so a value keeps the exact digits of the question.
 """
 
 import re
@@ -30,9 +32,12 @@ NUMBER_WORDS: Mapping[str, int] = MappingProxyType(
         )
     }
 )
-DIGITS = re.compile(r"(?<![\w.-])\d+(?:\.\d+)?(?![\w-]|\.\d)")
+DIGIT_BEFORE = r"(?<![\w.-])(?<![0-9][,:/])"
+DIGIT_AFTER = r"(?![\w-]|[.,:/][0-9])"
+DIGITS = re.compile(DIGIT_BEFORE + r"[0-9]+(?:\.[0-9]+)?" + DIGIT_AFTER, re.ASCII)
 WORDS = re.compile(
-    r"(?<![\w-])(?:" + "|".join(NUMBER_WORDS) + r")(?![\w-])", re.IGNORECASE
+    r"(?<![\w-])(?:" + "|".join(NUMBER_WORDS) + r")(?![\w-])",
+    re.IGNORECASE | re.ASCII,
 )
 
 

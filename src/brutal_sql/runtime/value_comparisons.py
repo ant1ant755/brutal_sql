@@ -8,7 +8,8 @@ between them:
     "after March 2024"     -> [2024-03-01, 2024-04-01) with ">"
     "between 10 and 20"    -> 10 with ">=", 20 with "<="
 
-BETWEEN needs two values joined by "and"; with only one, neither is paired.
+BETWEEN needs two values of the same kind joined by "and"; otherwise
+neither is paired.
 Which end of a date range a comparison uses is the WHERE operator's choice.
 """
 
@@ -74,12 +75,12 @@ def _values_after(
 def _pair_between(
     question: str, values: list[Value], lows: list[int], words: MatchedWords
 ) -> None:
-    """Pair "between A and B": A gets >= and B gets <=; nothing without B."""
+    """Pair "between A and B": A gets >= and B gets <=, if A and B are alike."""
     if not lows:
         return
     low_end = values[lows[0]].words.end
     highs = _values_after(question, values, low_end, BETWEEN_LINK)
-    if not highs:
+    if not highs or values[highs[0]].kind is not values[lows[0]].kind:
         return
     for index in lows:
         values[index] = values[index].with_comparison(">=", words)

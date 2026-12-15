@@ -97,3 +97,34 @@ def test_dates_are_ordered_by_position() -> None:
 def test_no_date_gives_an_empty_list() -> None:
     assert find_dates("orders with more than 3 items") == []
     assert find_dates("") == []
+
+
+@pytest.mark.parametrize(
+    "question, second",
+    [
+        ("between March 2024 and 2025", (date(2025, 1, 1), date(2026, 1, 1))),
+        ("between 2024-01-01 and 2025", (date(2025, 1, 1), date(2026, 1, 1))),
+        ("from March 2024 to 2025", (date(2025, 1, 1), date(2026, 1, 1))),
+    ],
+)
+def test_a_year_after_any_date_and_and_or_to_is_a_date(
+    question: str, second: tuple[date, date]
+) -> None:
+    found = ranges(question)
+    assert len(found) == 2 and found[1] == second
+
+
+@pytest.mark.parametrize(
+    "question", ["March 2024 or 2025", "March 2024 and then 2025", "March 2024, 2025"]
+)
+def test_a_year_after_a_date_without_and_or_to_is_not_a_date(question: str) -> None:
+    assert len(find_dates(question)) == 1
+
+
+@pytest.mark.parametrize(
+    "question", ["since 2024/03/01", "on 2024-03-01T10:00", "in 2024:05", "in 1,2024"]
+)
+def test_dates_joined_to_digits_by_slash_colon_or_comma_are_not_read(
+    question: str,
+) -> None:
+    assert find_dates(question) == []
