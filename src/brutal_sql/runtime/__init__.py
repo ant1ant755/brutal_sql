@@ -22,6 +22,12 @@ from brutal_sql.runtime.operator import (
     require_operator_name,
 )
 from brutal_sql.runtime.registry import OperatorRegistry
+from brutal_sql.runtime.value_comparisons import pair_comparisons
+from brutal_sql.runtime.value_dates import find_dates
+from brutal_sql.runtime.value_enums import enum_label_columns, find_enum_values
+from brutal_sql.runtime.value_model import DateRange, Value, ValueKind
+from brutal_sql.runtime.value_numbers import find_numbers
+from brutal_sql.runtime.values import extract_values
 
 __all__ = [
     "HINT_OPERATORS",
@@ -44,4 +50,13 @@ __all__ = [
     "extend_sentence",
     "require_operator_input",
     "require_operator_name",
+    "DateRange",
+    "Value",
+    "ValueKind",
+    "enum_label_columns",
+    "extract_values",
+    "find_dates",
+    "find_enum_values",
+    "find_numbers",
+    "pair_comparisons",
 ]
