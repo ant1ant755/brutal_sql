@@ -132,6 +132,16 @@ def nearest_mention(
     return min(distances, default=FAR)
 
 
+def mention_spans(question: str, names: Sequence[str]) -> list[tuple[int, int]]:
+    """Return the (start, end) of every whole-word mention of names, in order."""
+    spans = {
+        match.span()
+        for name in names
+        for match in _name_pattern(name).finditer(question)
+    }
+    return sorted(spans)
+
+
 def _gap(span: tuple[int, int], words: MatchedWords) -> int:
     """Return the characters between a name's span and the value's words."""
     start, end = span
