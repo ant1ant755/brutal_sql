@@ -21,7 +21,7 @@ def rule(**changes: object) -> dict[str, object]:
     valid: dict[str, object] = {
         "name": "top_n",
         "phrases": ["top {n}"],
-        "hints": [{"operator": "limit", "parameters": {"n": "{n}"}}],
+        "hints": [{"operator": "order_limit", "parameters": {"n": "{n}"}}],
     }
     return {**valid, **changes}
 
@@ -34,7 +34,9 @@ def rules_text(*rules: object) -> str:
 def test_packaged_rules_load_and_name_known_operators() -> None:
     rules = load_hint_rules()
     assert len(rules) >= 11
-    assert {hint.operator for each in rules for hint in each.hints} <= HINT_OPERATORS
+    operators = {hint.operator for each in rules for hint in each.hints}
+    targets = {name for each in rules for hint in each.hints for name in hint.adds_to}
+    assert operators - {""} <= HINT_OPERATORS and targets <= HINT_OPERATORS
     assert load_hint_rules() is rules
 
 
@@ -43,7 +45,7 @@ def test_rules_load_from_a_given_file(tmp_path: Path) -> None:
     path.write_text(rules_text(rule()), encoding="utf-8")
     (loaded,) = load_hint_rules(path)
     assert loaded.name == "top_n"
-    assert loaded.hints[0].operator == "limit"
+    assert loaded.hints[0].operator == "order_limit"
     assert dict(loaded.hints[0].parameters) == {"n": "{n}"}
 
 
@@ -91,10 +93,24 @@ BAD_RULES = [
     (rule(phrases=["{n} to {n}"]), "may use each of"),
     (rule(phrases=["top-{n}"]), "only words and placeholders"),
     (rule(phrases=["top {n}", "best"]), "needs that placeholder"),
-    (rule(hints=[{"operator": "limit"}]), "each hint needs exactly"),
-    (rule(hints=[{"operator": "limit", "parameters": []}]), "must be an object"),
-    (rule(hints=[{"operator": "limit", "parameters": {"n": [3]}}]), "values must"),
-    (rule(hints=[{"operator": "limit", "parameters": {"n": None}}]), "values must"),
+    (rule(hints=[{"operator": "order_limit"}]), "each hint needs exactly"),
+    (
+        rule(hints=[{"operator": "where", "adds_to": ["where"], "parameters": {}}]),
+        "each hint needs exactly",
+    ),
+    (rule(hints=[{"adds_to": [], "parameters": {}}]), "adds_to must be"),
+    (rule(hints=[{"adds_to": "window", "parameters": {}}]), "adds_to must be"),
+    (rule(hints=[{"adds_to": ["partition_by"], "parameters": {}}]), "unknown operator"),
+    (rule(hints=[{"operator": "having", "parameters": {}}]), "unknown operator"),
+    (rule(hints=[{"operator": "order_limit", "parameters": []}]), "must be an object"),
+    (
+        rule(hints=[{"operator": "order_limit", "parameters": {"n": [3]}}]),
+        "values must",
+    ),
+    (
+        rule(hints=[{"operator": "order_limit", "parameters": {"n": None}}]),
+        "values must",
+    ),
     (rule(hints=[{"operator": 5, "parameters": {}}]), "unknown operator"),
 ]
 
@@ -128,3 +144,53 @@ def test_compiled_phrase_does_not_match_parts_of_words() -> None:
     assert pattern.search("topper 3") is None
     assert pattern.search("top eleven") is None
     assert compile_phrase("per {word}").search("percentage of sales") is None
+
+
+def test_unknown_placeholder_in_compile_phrase_raises_hint_rule_error() -> None:
+    with pytest.raises(HintRuleError, match="may use each of"):
+        compile_phrase("top {count}")
+    with pytest.raises(HintRuleError, match="phrase must have words"):
+        compile_phrase("{n}")
+
+
+def test_number_placeholder_starts_at_one() -> None:
+    pattern = compile_phrase("top {n}")
+    assert pattern.search("top 1").group("n") == "1"  # type: ignore[union-attr]
+    assert pattern.search("top 0") is None
+    assert pattern.search("top 05") is None
+
+
+def test_word_placeholder_skips_stopwords() -> None:
+    pattern = compile_phrase("per {word}")
+    category, theatre = pattern.search("per Category"), pattern.search("per theatre")
+    assert category is not None and category.group("word") == "Category"
+    assert theatre is not None and theatre.group("word") == "theatre"
+    for stopword in ("the", "The", "a", "an", "of", "their"):
+        assert pattern.search(f"per {stopword} region") is None
+
+
+def test_modifier_hint_is_parsed_with_its_operators() -> None:
+    modifier = {
+        "adds_to": ["window", "top_n_per_group"],
+        "parameters": {"partition": "{word}"},
+    }
+    (parsed,) = parse_hint_rules(
+        rules_text(rule(phrases=["per {word}"], hints=[modifier]))
+    )
+    assert parsed.hints[0].operator == ""
+    assert parsed.hints[0].adds_to == frozenset({"window", "top_n_per_group"})
+    assert dict(parsed.hints[0].parameters) == {"partition": "{word}"}
+
+
+def test_hint_operators_match_the_planned_m5_operators() -> None:
+    assert HINT_OPERATORS == {
+        "agg_fill",
+        "compare_group",
+        "compare_overall",
+        "order_limit",
+        "ratio",
+        "top_n_per_group",
+        "union",
+        "where",
+        "window",
+    }

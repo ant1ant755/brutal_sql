@@ -15,7 +15,7 @@
       "phrases": ["highest", "largest", "maximum", "latest", "most recent"],
       "hints": [
         {"operator": "agg_fill", "parameters": {"function": "MAX"}},
-        {"operator": "order_by", "parameters": {"direction": "DESC"}}
+        {"operator": "order_limit", "parameters": {"direction": "DESC"}}
       ]
     },
     {
@@ -23,104 +23,160 @@
       "phrases": ["lowest", "smallest", "minimum", "earliest", "first"],
       "hints": [
         {"operator": "agg_fill", "parameters": {"function": "MIN"}},
-        {"operator": "order_by", "parameters": {"direction": "ASC"}}
+        {"operator": "order_limit", "parameters": {"direction": "ASC"}}
+      ]
+    },
+    {
+      "name": "the_most",
+      "phrases": ["the most", "the highest", "the largest"],
+      "hints": [
+        {"operator": "agg_fill", "parameters": {"function": "MAX"}},
+        {"operator": "order_limit", "parameters": {"direction": "DESC", "n": 1}}
+      ]
+    },
+    {
+      "name": "the_least",
+      "phrases": ["the least", "the fewest", "the lowest", "the smallest"],
+      "hints": [
+        {"operator": "agg_fill", "parameters": {"function": "MIN"}},
+        {"operator": "order_limit", "parameters": {"direction": "ASC", "n": 1}}
       ]
     },
     {
       "name": "top_n",
-      "phrases": ["top {n}", "{n} most", "first {n}"],
+      "phrases": ["top {n}", "{n} most"],
       "hints": [
-        {"operator": "limit", "parameters": {"n": "{n}"}},
-        {"operator": "top_n_per_group", "parameters": {"n": "{n}"}}
+        {"operator": "order_limit", "parameters": {"direction": "DESC", "n": "{n}"}},
+        {
+          "operator": "top_n_per_group",
+          "parameters": {"direction": "DESC", "n": "{n}"}
+        }
+      ]
+    },
+    {
+      "name": "latest_n",
+      "phrases": [
+        "latest {n}",
+        "{n} latest",
+        "most recent {n}",
+        "{n} most recent",
+        "last {n}"
+      ],
+      "hints": [
+        {"operator": "order_limit", "parameters": {"direction": "DESC", "n": "{n}"}},
+        {
+          "operator": "top_n_per_group",
+          "parameters": {"direction": "DESC", "n": "{n}"}
+        }
+      ]
+    },
+    {
+      "name": "earliest_n",
+      "phrases": ["earliest {n}", "{n} earliest", "first {n}"],
+      "hints": [
+        {"operator": "order_limit", "parameters": {"direction": "ASC", "n": "{n}"}},
+        {
+          "operator": "top_n_per_group",
+          "parameters": {"direction": "ASC", "n": "{n}"}
+        }
       ]
     },
     {
       "name": "each",
-      "phrases": ["each {word}", "per {word}", "for every {word}"],
-      "hints": [{"operator": "partition_by", "parameters": {"group": "{word}"}}]
+      "phrases": [
+        "each {word}",
+        "each of the {word}",
+        "per {word}",
+        "for every {word}"
+      ],
+      "hints": [
+        {
+          "adds_to": ["top_n_per_group", "window", "compare_group"],
+          "parameters": {"partition": "{word}"}
+        }
+      ]
     },
     {
       "name": "more_than",
       "phrases": ["more than", "greater than", "after"],
-      "hints": [
-        {"operator": "where", "parameters": {"comparison": ">"}},
-        {"operator": "having", "parameters": {"comparison": ">"}}
-      ]
+      "hints": [{"operator": "where", "parameters": {"comparison": ">"}}]
     },
     {
       "name": "at_least",
-      "phrases": ["at least"],
-      "hints": [
-        {"operator": "where", "parameters": {"comparison": ">="}},
-        {"operator": "having", "parameters": {"comparison": ">="}}
-      ]
+      "phrases": [
+        "at least",
+        "greater than or equal to",
+        "more than or equal to"
+      ],
+      "hints": [{"operator": "where", "parameters": {"comparison": ">="}}]
     },
     {
       "name": "less_than",
       "phrases": ["less than", "fewer than", "before"],
-      "hints": [
-        {"operator": "where", "parameters": {"comparison": "<"}},
-        {"operator": "having", "parameters": {"comparison": "<"}}
-      ]
+      "hints": [{"operator": "where", "parameters": {"comparison": "<"}}]
     },
     {
       "name": "at_most",
-      "phrases": ["at most"],
-      "hints": [
-        {"operator": "where", "parameters": {"comparison": "<="}},
-        {"operator": "having", "parameters": {"comparison": "<="}}
-      ]
+      "phrases": ["at most", "less than or equal to", "fewer than or equal to"],
+      "hints": [{"operator": "where", "parameters": {"comparison": "<="}}]
     },
     {
       "name": "between",
       "phrases": ["between"],
-      "hints": [
-        {"operator": "where", "parameters": {"comparison": "BETWEEN"}},
-        {"operator": "having", "parameters": {"comparison": "BETWEEN"}}
-      ]
+      "hints": [{"operator": "where", "parameters": {"comparison": "BETWEEN"}}]
     },
     {
       "name": "equal_to",
       "phrases": ["equal to"],
-      "hints": [
-        {"operator": "where", "parameters": {"comparison": "="}},
-        {"operator": "having", "parameters": {"comparison": "="}}
-      ]
+      "hints": [{"operator": "where", "parameters": {"comparison": "="}}]
     },
     {
       "name": "above_average",
-      "phrases": ["above average"],
+      "phrases": ["above average", "above the average"],
       "hints": [
         {
-          "operator": "compare_aggregate",
-          "parameters": {"function": "AVG", "direction": "above"}
+          "operator": "compare_overall",
+          "parameters": {"comparison": ">", "function": "AVG"}
+        },
+        {
+          "operator": "compare_group",
+          "parameters": {"comparison": ">", "function": "AVG"}
         }
       ]
     },
     {
       "name": "below_average",
-      "phrases": ["below average"],
+      "phrases": ["below average", "below the average"],
       "hints": [
         {
-          "operator": "compare_aggregate",
-          "parameters": {"function": "AVG", "direction": "below"}
+          "operator": "compare_overall",
+          "parameters": {"comparison": "<", "function": "AVG"}
+        },
+        {
+          "operator": "compare_group",
+          "parameters": {"comparison": "<", "function": "AVG"}
         }
       ]
     },
     {
+      "name": "percentage",
+      "phrases": ["percentage", "percent"],
+      "hints": [{"operator": "ratio", "parameters": {"percent": true}}]
+    },
+    {
       "name": "ratio",
-      "phrases": ["percentage", "ratio", "share", "proportion"],
-      "hints": [{"operator": "ratio", "parameters": {}}]
+      "phrases": ["ratio", "share", "proportion", "fraction"],
+      "hints": [{"operator": "ratio", "parameters": {"percent": false}}]
     },
     {
       "name": "previous",
       "phrases": ["previous", "since last"],
-      "hints": [{"operator": "window", "parameters": {"function": "LAG"}}]
+      "hints": [{"operator": "window", "parameters": {"kind": "previous"}}]
     },
     {
       "name": "running_total",
       "phrases": ["running total", "cumulative"],
-      "hints": [{"operator": "window", "parameters": {"function": "SUM"}}]
+      "hints": [{"operator": "window", "parameters": {"kind": "running_total"}}]
     },
     {
       "name": "union",

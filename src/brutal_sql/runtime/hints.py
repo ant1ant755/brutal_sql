@@ -5,13 +5,18 @@ hint names an operator, its parameters and the words that triggered it, with
 their character positions, so a result is easy to explain and to debug:
 
     read_hints("Top 3 products by total sales per category")
-    -> limit {n: 3} and top_n_per_group {n: 3} from "Top 3",
-       agg_fill {function: SUM} from "total",
-       partition_by {group: "category"} from "per category"
+    -> order_limit {direction: DESC, n: 3} from "Top 3",
+       top_n_per_group {direction: DESC, n: 3, partition: "category"}
+           from "Top 3" and "per category",
+       agg_fill {function: SUM} from "total"
+
+A modifier such as "per category" is not a hint of its own: its parameters
+go to the hints of the operators it names, from the nearest modifier match.
 
 A match that lies strictly inside a longer match is dropped, so "running
 total" is a running total and not also a SUM, and "first 3" is a top 3 and
-not also the earliest row. Matches that only partly overlap are all kept.
+not also the earliest row, and "greater than or equal to" is >= and not
+also > , = and a UNION. Matches that only partly overlap are all kept.
 """
 
 from collections.abc import Mapping, Sequence
@@ -42,7 +47,8 @@ class Hint:
 
     parameters is read-only and goes straight to the operator. words lists
     every place in the question that triggered the hint, in order. rule is
-    the name of the hint rule that matched.
+    the name of the hint rule that matched; when several rules or a modifier
+    gave the hint, their names joined by "+", e.g. "top_n+each".
     """
 
     operator: str
@@ -68,8 +74,8 @@ class _Match:
 def read_hints(question: str, rules: Sequence[HintRule] | None = None) -> list[Hint]:
     """Return the hints in a question, ordered by where they first appear.
 
-    rules defaults to the packaged hint rules. Hints from one rule with the
-    same operator and parameters are merged and list every matched place.
+    rules defaults to the packaged hint rules. Hints with the same operator
+    and parameters are merged and list every matched place.
     Raises OperatorError if question is not a string, and HintRuleError if
     the packaged rules are not valid.
     """
@@ -78,7 +84,9 @@ def read_hints(question: str, rules: Sequence[HintRule] | None = None) -> list[H
     if rules is None:
         rules = load_hint_rules()
     matches = _drop_contained(_find_matches(question, rules))
-    return _merge_hints(sorted(matches, key=lambda match: match.words.start))
+    ordered = sorted(matches, key=lambda match: match.words.start)
+    hints = [_add_modifiers(hint, ordered) for hint in _merge_hints(ordered)]
+    return sorted(hints, key=lambda hint: hint.words[0].start)
 
 
 def _find_matches(question: str, rules: Sequence[HintRule]) -> list[_Match]:
@@ -109,18 +117,56 @@ def _is_strictly_inside(inner: MatchedWords, outer: MatchedWords) -> bool:
 
 
 def _merge_hints(matches: list[_Match]) -> list[Hint]:
-    """Return one hint per rule, operator and parameters, with all its words."""
+    """Return one hint per operator and parameters, with all its words.
+
+    When several rules give the same hint, its rule names them all, joined
+    by "+", e.g. "the_most+highest".
+    """
     merged: dict[tuple[object, ...], Hint] = {}
     for match in matches:
         for template in match.rule.hints:
+            if template.adds_to:
+                continue
             parameters = _fill_parameters(template.parameters, match.values)
-            key = (match.rule.name, template.operator, *sorted(parameters.items()))
+            key = (template.operator, *sorted(parameters.items()))
             earlier = merged.get(key)
             words = (earlier.words if earlier else ()) + (match.words,)
+            rule = _join_rules(earlier.rule if earlier else "", match.rule.name)
             merged[key] = Hint(
-                template.operator, MappingProxyType(parameters), words, match.rule.name
+                template.operator, MappingProxyType(parameters), words, rule
             )
     return list(merged.values())
+
+
+def _join_rules(rules: str, name: str) -> str:
+    """Return rules ("a+b") with name added once."""
+    names = rules.split("+") if rules else []
+    return "+".join(names if name in names else [*names, name])
+
+
+def _add_modifiers(hint: Hint, matches: list[_Match]) -> Hint:
+    """Return the hint with the parameters of the nearest modifier for it.
+
+    The hint's own parameters win over a modifier's, the modifier's words
+    are added to the hint's words, and its rule name to the hint's rule.
+    """
+    fitting = [
+        (match, template)
+        for match in matches
+        for template in match.rule.hints
+        if hint.operator in template.adds_to
+    ]
+    if not fitting:
+        return hint
+    match, template = min(
+        fitting, key=lambda pair: abs(pair[0].words.start - hint.words[0].start)
+    )
+    added = _fill_parameters(template.parameters, match.values)
+    words = tuple(sorted({*hint.words, match.words}, key=lambda word: word.start))
+    parameters = MappingProxyType({**added, **hint.parameters})
+    return Hint(
+        hint.operator, parameters, words, _join_rules(hint.rule, match.rule.name)
+    )
 
 
 def _fill_parameters(
