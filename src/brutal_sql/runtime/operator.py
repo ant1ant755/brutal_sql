@@ -16,6 +16,9 @@ interface, so a new operator is one class and the pipeline does not change:
   is the old sentence plus the phrase, or the rewrite's own sentence when
   the operator rewords it. The input candidate is never changed, and no SQL
   is executed.
+* apply_with_values(candidate, parameters) also returns the values to bind
+  for the value slots the operator filled, e.g. {"value1": 100}, taken from
+  the same rewrite, so they always belong to the new candidate.
 
 An operator over two candidates (UNION, M5.13) takes the second one in its
 parameters, e.g. {"other": candidate}.
@@ -54,7 +57,10 @@ class Rewrite:
     replaces the old sentence, and the phrase is then added to it.
     variant is "" for an operator that makes one version of a candidate;
     otherwise a tag such as "avg" that goes into the new id.
-    Raises OperatorError if sentence is blank or variant is not a tag.
+    bound_values pairs value slot ids of value_slots with the value to bind
+    as a query parameter; it is never written into the SQL.
+    Raises OperatorError if sentence is blank, variant is not a tag, or
+    bound_values names a slot that is not in value_slots (or twice).
     """
 
     sql_template: str
@@ -64,6 +70,7 @@ class Rewrite:
     output_columns: tuple[str, ...] | None = None
     sentence: str | None = None
     variant: str = ""
+    bound_values: tuple[tuple[str, object], ...] = ()
 
     def __post_init__(self) -> None:
         if self.sentence is not None and (
@@ -79,6 +86,26 @@ class Rewrite:
                 f"variant must be lowercase letters, digits or '_', got "
                 f"{self.variant!r}"
             )
+        _require_bound_slots(self.bound_values, self.value_slots)
+
+
+def _require_bound_slots(
+    bound_values: object, value_slots: tuple[ValueSlot, ...]
+) -> None:
+    """Raise OperatorError unless bound_values pairs distinct known slot ids.
+
+    The message names slot ids only, never a value.
+    """
+    if not isinstance(bound_values, tuple) or not all(
+        isinstance(pair, tuple) and len(pair) == 2 for pair in bound_values
+    ):
+        raise OperatorError("bound_values must be a tuple of (slot id, value) pairs")
+    named = [slot_id for slot_id, _ in bound_values]
+    known = {slot.slot_id for slot in value_slots}
+    if len(set(named)) != len(named) or not set(named) <= known:
+        raise OperatorError(
+            f"bound_values must name distinct value slots of {sorted(known)!r}"
+        )
 
 
 def extend_sentence(sentence: str, phrase: str) -> str:
@@ -120,17 +147,29 @@ class Operator(ABC):
         is not a mapping, the operator does not apply to the candidate, its
         name is not valid, or the rewrite does not give a valid candidate.
         """
+        return self.apply_with_values(candidate, parameters)[0]
+
+    def apply_with_values(
+        self, candidate: Candidate, parameters: OperatorParameters
+    ) -> tuple[Candidate, dict[str, object]]:
+        """Return the new candidate and the values to bind for its filled slots.
+
+        The values come from the same rewrite as the candidate, e.g.
+        (candidate with {value1}, {"value1": 100}), ready for fill_candidate.
+        Raises OperatorError as apply does.
+        """
         require_operator_input(candidate, parameters)
         if not self.applies_to(candidate, parameters):
             raise OperatorError(
                 f"operator {self.name!r} does not apply to {candidate.candidate_id!r}"
             )
-        return self._apply_checked(candidate, parameters)
+        rewrite = self._checked_rewrite(candidate, parameters)
+        return self._build(candidate, rewrite), dict(rewrite.bound_values)
 
-    def _apply_checked(
+    def _checked_rewrite(
         self, candidate: Candidate, parameters: OperatorParameters
-    ) -> Candidate:
-        """Apply the operator to a candidate it is known to apply to.
+    ) -> Rewrite:
+        """Return the operator's rewrite, after checking its name and type.
 
         The registry calls this after its own applies_to check, so the check
         runs once.
@@ -141,7 +180,7 @@ class Operator(ABC):
             raise OperatorError(
                 f"operator {self.name!r} must return a Rewrite, got {rewrite!r}"
             )
-        return self._build(candidate, rewrite)
+        return rewrite
 
     def _build(self, candidate: Candidate, rewrite: Rewrite) -> Candidate:
         """Return the input candidate with the rewrite and the new id applied."""

@@ -1,0 +1,124 @@
+"""Add a condition to the outer WHERE or HAVING of a candidate's SQL (M5.05).
+
+A candidate's SQL is one clause per line: SELECT, FROM, the JOIN lines, then
+WHERE, GROUP BY, and so on. Derived and mirror subqueries sit inside one
+FROM or JOIN line, so a clause is found by the start of a line only, never by
+searching the text:
+
+    SELECT "orders"."id", "orders"."total_amount"
+    FROM "joins_shop"."orders" AS "orders"
+    WHERE "orders"."total_amount" {op1} {value1}       <- added
+
+When the clause is already there (a SEMI edge's WHERE EXISTS), the condition
+is joined to it with AND.
+
+The rule this relies on: an outer clause starts a line, and a subquery stays
+on one line. A template that breaks it is not a plain SELECT and is never
+changed here: a WITH query (its CTE has WHERE lines), a set operation (a
+line starting UNION, INTERSECT or EXCEPT, where a WHERE would filter only
+the last branch), or a query wrapped over several lines (a line ending in
+"(" or starting with ")").
+"""
+
+import re
+
+from brutal_sql.runtime.operator import OperatorError
+
+SELECT = "SELECT "
+CLAUSE_ORDER = ("WHERE", "GROUP BY", "HAVING", "ORDER BY", "LIMIT")
+"""The outer clauses after FROM and JOIN, in the order SQL needs them."""
+CONDITION_CLAUSES = ("WHERE", "HAVING")
+SET_OPERATIONS = ("UNION", "INTERSECT", "EXCEPT")
+LEFT_JOIN = "LEFT JOIN "
+ALIAS = re.compile(r' AS "((?:[^"]|"")+)"')
+
+
+def is_plain_select(sql: str) -> bool:
+    """Return True if sql is one outer SELECT with one clause per line.
+
+    False for a WITH query, a set operation, or a query wrapped over several
+    lines. Raises OperatorError if sql is not a string.
+    """
+    if not isinstance(sql, str):
+        raise OperatorError(f"sql must be a string, got {type(sql).__name__}")
+    if not sql.startswith(SELECT):
+        return False
+    return not any(
+        line.startswith(SET_OPERATIONS + (")",)) or line.rstrip().endswith("(")
+        for line in sql.split("\n")
+    )
+
+
+def left_joined_tables(sql: str) -> set[str]:
+    """Return the aliases joined with LEFT JOIN in the outer query.
+
+    These are the tables on the nullable side, including those inside a
+    bracketed LEFT JOIN (...). Aliases inside a (SELECT ...) subquery are
+    local to it and left out. Raises OperatorError if sql is not a string.
+    """
+    if not isinstance(sql, str):
+        raise OperatorError(f"sql must be a string, got {type(sql).__name__}")
+    return {
+        alias.replace('""', '"')
+        for line in sql.split("\n")
+        if line.startswith(LEFT_JOIN)
+        for alias in ALIAS.findall(_without_subqueries(line))
+    }
+
+
+def _without_subqueries(line: str) -> str:
+    """Return line with every (SELECT ...) group, quotes respected, removed."""
+    kept, depth, quoted = [], 0, False
+    for index, character in enumerate(line):
+        if character == '"':
+            quoted = not quoted
+        elif not quoted and depth == 0 and line.startswith("(SELECT ", index):
+            depth = 1
+            continue
+        elif not quoted and depth and character in "()":
+            depth += 1 if character == "(" else -1
+            continue
+        if depth == 0:
+            kept.append(character)
+    return "".join(kept)
+
+
+def add_condition(sql: str, clause: str, condition: str) -> str:
+    """Return sql with condition added to its outer WHERE or HAVING clause.
+
+    clause is "WHERE" or "HAVING". An existing clause line gets " AND
+    <condition>"; otherwise a new line goes before the first later clause
+    (GROUP BY, HAVING, ORDER BY, LIMIT), or at the end. Raises OperatorError
+    if clause is not WHERE or HAVING, condition is blank, or sql is not a
+    plain SELECT.
+    """
+    if clause not in CONDITION_CLAUSES:
+        raise OperatorError(f"clause must be one of {CONDITION_CLAUSES}")
+    if not isinstance(condition, str) or not condition.strip():
+        raise OperatorError("condition must be a non-blank string")
+    if not is_plain_select(sql):
+        raise OperatorError("only a plain SELECT can take a condition")
+    lines = sql.split("\n")
+    for index, line in enumerate(lines):
+        if _clause_of(line) == clause:
+            lines[index] = f"{line} AND {condition}"
+            return "\n".join(lines)
+    lines.insert(_insert_position(lines, clause), f"{clause} {condition}")
+    return "\n".join(lines)
+
+
+def _clause_of(line: str) -> str | None:
+    """Return the outer clause a line starts, or None for SELECT, FROM, JOIN."""
+    for clause in CLAUSE_ORDER:
+        if line.startswith(clause + " "):
+            return clause
+    return None
+
+
+def _insert_position(lines: list[str], clause: str) -> int:
+    """Return the index of the first line whose clause comes after clause."""
+    later = CLAUSE_ORDER[CLAUSE_ORDER.index(clause) + 1 :]
+    for index, line in enumerate(lines):
+        if _clause_of(line) in later:
+            return index
+    return len(lines)

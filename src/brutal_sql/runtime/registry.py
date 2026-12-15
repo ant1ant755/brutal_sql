@@ -72,8 +72,21 @@ class OperatorRegistry:
         (it is then never run). Raises OperatorError for an unknown name, a
         candidate that is not a Candidate or parameters that are not a map.
         """
+        found = self.apply_with_values_if_applicable(name, candidate, parameters)
+        return None if found is None else found[0]
+
+    def apply_with_values_if_applicable(
+        self, name: str, candidate: Candidate, parameters: OperatorParameters
+    ) -> tuple[Candidate, dict[str, object]] | None:
+        """Apply the named operator, returning the candidate and bound values.
+
+        The values are those of the operator's rewrite (apply_with_values),
+        e.g. {"value1": 3}. Returns None when the operator does not apply.
+        Raises OperatorError as apply_if_applicable does.
+        """
         require_operator_input(candidate, parameters)
         operator = self.get(name)
         if not operator.applies_to(candidate, parameters):
             return None
-        return operator._apply_checked(candidate, parameters)
+        rewrite = operator._checked_rewrite(candidate, parameters)
+        return operator._build(candidate, rewrite), dict(rewrite.bound_values)
