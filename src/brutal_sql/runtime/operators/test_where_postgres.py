@@ -54,10 +54,8 @@ def run_filtered(
     operator = WhereOperator(graph)
     value = extract_values(question, graph)[0]
     parameters = {"value": value, "question": question}
-    filtered = operator.apply(candidate, parameters)
-    filled = fill_candidate(
-        filtered, values=operator.bound_values(candidate, parameters)
-    )
+    filtered, values = operator.apply_with_values(candidate, parameters)
+    filled = fill_candidate(filtered, values=values)
     rows = connection.exec_driver_sql(filled.sql, filled.parameters).fetchall()
     return filtered, sorted(tuple(row) for row in rows)
 
@@ -73,7 +71,7 @@ def test_total_amount_more_than_100_on_joins_shop(
     )
     operator = WhereOperator(graph)
     parameters = {"value": extract_values(question, graph)[0], "question": question}
-    values = operator.bound_values(orders, parameters)
+    _, values = operator.apply_with_values(orders, parameters)
     assert values == {"value1": 100}
     filled = fill_candidate(filtered, values=values)
     assert filled.sql.endswith('WHERE "orders"."total_amount" > %(value1)s')

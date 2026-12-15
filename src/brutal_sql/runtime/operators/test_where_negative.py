@@ -1,5 +1,6 @@
 """Negative tests for the WHERE operator (ANT-96): it does not apply, or raises."""
 
+import dataclasses
 from decimal import Decimal
 
 import pytest
@@ -15,7 +16,8 @@ from brutal_sql.runtime.operators.test_where import (
     shop_graph,
     where_parameters,
 )
-from brutal_sql.runtime.operators.where import next_slot_number, read_parameters
+from brutal_sql.runtime.operators.where import read_parameters
+from brutal_sql.runtime.operators.where_filter import next_slot_number
 from brutal_sql.runtime.test_operator import MORE_THAN
 
 
@@ -27,7 +29,7 @@ def test_does_not_apply_when_no_output_column_fits_a_date() -> None:
     with pytest.raises(OperatorError, match="does not apply"):
         operator.apply(candidate, parameters)
     with pytest.raises(OperatorError, match="does not apply"):
-        operator.bound_values(candidate, parameters)
+        operator.apply_with_values(candidate, parameters)
 
 
 def test_does_not_apply_when_no_output_column_fits_a_number() -> None:
@@ -91,7 +93,8 @@ def test_bad_graph_or_candidate_raises() -> None:
 def test_decimal_values_are_bound_as_they_are() -> None:
     operator = WhereOperator(shop_graph())
     parameters = where_parameters("total amount below 7.50")
-    assert operator.bound_values(FULL_ORDERS, parameters) == {"value1": Decimal("7.50")}
+    _, values = operator.apply_with_values(FULL_ORDERS, parameters)
+    assert values == {"value1": Decimal("7.50")}
 
 
 def test_read_parameters_gives_none_for_missing_entries() -> None:
@@ -108,3 +111,24 @@ def test_next_slot_number_follows_existing_value_slots() -> None:
 def test_split_select_items_of_an_empty_list_is_empty() -> None:
     assert split_select_items("") == []
     assert split_select_items(" , ") == []
+
+
+def test_a_column_on_the_nullable_side_of_a_left_join_is_not_filtered() -> None:
+    candidate = Candidate(
+        candidate_id="customer+orders[left]/v1/r:customer",
+        sentence="customer placed orders if any, with total amount.",
+        sql_template='SELECT "customer"."id", "orders"."total_amount"\n'
+        'FROM "shop"."customer" AS "customer"\n'
+        'LEFT JOIN "shop"."orders" AS "orders" ON "orders"."customer_id" = '
+        '"customer"."id"',
+        slots=(),
+        tree_key="customer+orders[left]",
+        shape_id="",
+        output_columns=("customer.id", "orders.total_amount"),
+    )
+    parameters = where_parameters("total amount more than 5")
+    assert WhereOperator(shop_graph()).applies_to(candidate, parameters) is False
+    inner = dataclasses.replace(
+        candidate, sql_template=candidate.sql_template.replace("LEFT JOIN", "JOIN")
+    )
+    assert WhereOperator(shop_graph()).applies_to(inner, parameters) is True

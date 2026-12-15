@@ -9,22 +9,25 @@ The parameters are "value", a Value of extract_values (M5.04), and
 optionally "question", the text it came from, so the column named nearest
 to the value wins (where_columns.py). On an aggregation candidate a filter
 on a COUNT or AGG column becomes HAVING, which repeats the aggregate
-expression because Postgres reads no SELECT alias there.
+expression because Postgres reads no SELECT alias there. A column on the
+nullable side of a LEFT JOIN is never filtered: that would turn the LEFT
+JOIN into the inner join another candidate already has.
 
-Each comparison is a value slot (graph/value_slot.py) that allows exactly
-one operator, so fill_candidate writes it and only an allowed operator ever
-reaches the SQL. The value never does: bound_values gives the parameters to
-bind, e.g. fill_candidate(new, values=operator.bound_values(old, params)).
+A value-slot candidate whose value is still a blank gets the value bound to
+its own slot instead (where_binding.py).
 
-A date range [start, end) gives:  > -> >= end,  >= -> >= start,
-< -> < start,  <= -> < end, and no comparison or = -> >= start AND < end.
-No error message repeats the question or a value.
+The values to bind travel with the rewrite (Rewrite.bound_values), so
+apply_with_values returns the new candidate and its values together:
+
+    filtered, values = operator.apply_with_values(candidate, parameters)
+    fill_candidate(filtered, values=values)
+
+No value is ever written into the SQL, and no error message repeats the
+question or a value.
 """
 
-from dataclasses import dataclass
-
 from brutal_sql.candidates import Candidate
-from brutal_sql.graph import Graph, ValueSlot
+from brutal_sql.graph import Graph
 from brutal_sql.runtime.operator import (
     Operator,
     OperatorError,
@@ -33,38 +36,11 @@ from brutal_sql.runtime.operator import (
     require_operator_input,
 )
 from brutal_sql.runtime.operators.select_items import OutputItem, output_items
-from brutal_sql.runtime.operators.sql_clauses import add_condition
+from brutal_sql.runtime.operators.sql_clauses import left_joined_tables
+from brutal_sql.runtime.operators.where_binding import bind_open_slot, has_open_slot
 from brutal_sql.runtime.operators.where_columns import choose_column
-from brutal_sql.runtime.value_model import Value, ValueKind
-
-COMPARISON_WORDS = {
-    ">": "greater than",
-    ">=": "at least",
-    "<": "less than",
-    "<=": "at most",
-    "=": "equal to",
-}
-DATE_WORDS = {">": "after", ">=": "from", "<": "before", "<=": "up to", "=": "in"}
-
-
-@dataclass(frozen=True)
-class WhereFilter:
-    """The filter the WHERE operator adds: column, clause, slots and values."""
-
-    item: OutputItem
-    clause: str
-    value_slots: tuple[ValueSlot, ...]
-    values: tuple[object, ...]
-    phrase: str
-
-    @property
-    def condition(self) -> str:
-        """Return the SQL condition, e.g. "t"."c" {op1} {value1}."""
-        return " AND ".join(
-            f"{self.item.expression} {slot.operator_placeholder} "
-            f"{slot.value_placeholder}"
-            for slot in self.value_slots
-        )
+from brutal_sql.runtime.operators.where_filter import build_filter, next_slot_number
+from brutal_sql.runtime.value_model import Value
 
 
 class WhereOperator(Operator):
@@ -82,61 +58,54 @@ class WhereOperator(Operator):
         self._graph = graph
 
     def applies_to(self, candidate: Candidate, parameters: OperatorParameters) -> bool:
-        """Return True if parameters hold a value and an output column fits it.
+        """Return True if parameters hold a value that fits the candidate.
 
         Returns False when there is no "value" parameter. Raises
         OperatorError if "value" is not a Value or "question" not a string.
         """
-        return self.plan(candidate, parameters) is not None
+        return self._rewrite_or_none(candidate, parameters) is not None
 
     def rewrite(self, candidate: Candidate, parameters: OperatorParameters) -> Rewrite:
-        """Return the filtered SQL, its new value slots and the phrase."""
-        where = self._require_plan(candidate, parameters)
-        added = tuple(slot.slot_id for slot in where.value_slots)
-        return Rewrite(
-            sql_template=add_condition(
-                candidate.sql_template, where.clause, where.condition
-            ),
-            slots=candidate.slots + added,
-            value_slots=candidate.value_slots + where.value_slots,
-            phrase=where.phrase,
-        )
-
-    def bound_values(
-        self, candidate: Candidate, parameters: OperatorParameters
-    ) -> dict[str, object]:
-        """Return the values to bind for the slots rewrite adds, by slot id.
+        """Return the filtered SQL, its value slots, phrase and bound values.
 
         Raises OperatorError if the operator does not apply.
         """
-        where = self._require_plan(candidate, parameters)
-        return {
-            slot.slot_id: value for slot, value in zip(where.value_slots, where.values)
-        }
+        rewrite = self._rewrite_or_none(candidate, parameters)
+        if rewrite is None:
+            raise OperatorError(
+                f"operator 'where' does not apply to {candidate.candidate_id!r}"
+            )
+        return rewrite
 
-    def plan(
+    def _rewrite_or_none(
         self, candidate: Candidate, parameters: OperatorParameters
-    ) -> WhereFilter | None:
-        """Return the filter for the candidate, or None if no column fits."""
+    ) -> Rewrite | None:
+        """Return the rewrite for the candidate, or None if it does not apply."""
         require_operator_input(candidate, parameters)
         value, question = read_parameters(parameters)
         if value is None:
             return None
-        item = choose_column(output_items(self._graph, candidate), value, question)
+        if has_open_slot(candidate):
+            return bind_open_slot(candidate, value)
+        items = filterable_items(self._graph, candidate)
+        item = choose_column(items, value, question, self._graph)
         if item is None:
             return None
-        return build_filter(item, value, next_slot_number(candidate))
+        return build_filter(item, value, next_slot_number(candidate)).rewrite(candidate)
 
-    def _require_plan(
-        self, candidate: Candidate, parameters: OperatorParameters
-    ) -> WhereFilter:
-        """Return the filter, or raise OperatorError if the operator does not apply."""
-        where = self.plan(candidate, parameters)
-        if where is None:
-            raise OperatorError(
-                f"operator 'where' does not apply to {candidate.candidate_id!r}"
-            )
-        return where
+
+def filterable_items(graph: Graph, candidate: Candidate) -> tuple[OutputItem, ...]:
+    """Return the output columns a filter may use.
+
+    A column of a table on the nullable side of a LEFT JOIN is left out; an
+    aggregate over it is kept, since HAVING does not drop the outer rows.
+    """
+    nullable = left_joined_tables(candidate.sql_template)
+    return tuple(
+        item
+        for item in output_items(graph, candidate)
+        if item.is_aggregate or item.column.table not in nullable
+    )
 
 
 def read_parameters(parameters: OperatorParameters) -> tuple[Value | None, str | None]:
@@ -153,44 +122,3 @@ def read_parameters(parameters: OperatorParameters) -> tuple[Value | None, str |
             f"'question' must be a string, got {type(question).__name__}"
         )
     return value, question
-
-
-def next_slot_number(candidate: Candidate) -> int:
-    """Return the number after the candidate's highest value slot (1 if none)."""
-    return max((slot.number for slot in candidate.value_slots), default=0) + 1
-
-
-def build_filter(item: OutputItem, value: Value, first: int) -> WhereFilter:
-    """Return the filter of value on item, its slots numbered from first."""
-    pairs = comparisons(value)
-    slots = tuple(
-        ValueSlot(f"value{first + index}", item.column, value.value_type, (operator,))
-        for index, (operator, _) in enumerate(pairs)
-    )
-    clause = "HAVING" if item.is_aggregate else "WHERE"
-    values = tuple(bound for _, bound in pairs)
-    return WhereFilter(item, clause, slots, values, phrase(item, value))
-
-
-def comparisons(value: Value) -> tuple[tuple[str, object], ...]:
-    """Return (SQL operator, value to bind) for each comparison of value."""
-    if value.kind is not ValueKind.DATE:
-        return ((value.comparison or "=", value.value),)
-    start, end = value.value.start, value.value.end
-    return {
-        ">": ((">=", end),),
-        ">=": ((">=", start),),
-        "<": (("<", start),),
-        "<=": (("<", end),),
-    }.get(value.comparison, ((">=", start), ("<", end)))
-
-
-def phrase(item: OutputItem, value: Value) -> str:
-    """Return the words the filter adds, e.g. "with total amount greater than 3"."""
-    if value.kind is ValueKind.ENUM:
-        return f"with {item.words} {value.value}"
-    if value.kind is ValueKind.DATE:
-        words = DATE_WORDS.get(value.comparison, DATE_WORDS["="])
-        return f"on {item.words} {words} {value.words.text}"
-    words = COMPARISON_WORDS[value.comparison or "="]
-    return f"with {item.words} {words} {value.words.text}"

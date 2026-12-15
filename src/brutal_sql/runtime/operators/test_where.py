@@ -13,31 +13,30 @@ from brutal_sql.runtime.test_operator import MORE_THAN
 ORDERS_FROM = 'FROM "shop"."orders" AS "orders"'
 
 
+ORDERS_NODE = EntityNode(
+    "orders",
+    [
+        EntityAttribute("id", "id", ColumnRole.KEY),
+        EntityAttribute("customer_id", "customer_id", ColumnRole.KEY),
+        EntityAttribute(
+            "status", "status", ColumnRole.CATEGORY, ("pending", "shipped")
+        ),
+        EntityAttribute("ordered_at", "ordered_at", ColumnRole.DATE),
+        EntityAttribute("total_amount", "total_amount", ColumnRole.MEASURE),
+        EntityAttribute("discount", "discount", ColumnRole.MEASURE),
+    ],
+    primary_key=("id",),
+)
+CUSTOMER_ATTRIBUTES = [
+    EntityAttribute("id", "id", ColumnRole.KEY),
+    EntityAttribute("name", "name", ColumnRole.CATEGORY),
+]
+
+
 def shop_graph() -> Graph:
     """Return orders (with a status enum) and customer, roles set."""
-    orders = EntityNode(
-        "orders",
-        [
-            EntityAttribute("id", "id", ColumnRole.KEY),
-            EntityAttribute("customer_id", "customer_id", ColumnRole.KEY),
-            EntityAttribute(
-                "status", "status", ColumnRole.CATEGORY, ("pending", "shipped")
-            ),
-            EntityAttribute("ordered_at", "ordered_at", ColumnRole.DATE),
-            EntityAttribute("total_amount", "total_amount", ColumnRole.MEASURE),
-            EntityAttribute("discount", "discount", ColumnRole.MEASURE),
-        ],
-        primary_key=("id",),
-    )
-    customer = EntityNode(
-        "customer",
-        [
-            EntityAttribute("id", "id", ColumnRole.KEY),
-            EntityAttribute("name", "name", ColumnRole.CATEGORY),
-        ],
-        primary_key=("id",),
-    )
-    return Graph("shop", [orders, customer])
+    customer = EntityNode("customer", CUSTOMER_ATTRIBUTES, primary_key=("id",))
+    return Graph("shop", [ORDERS_NODE, customer])
 
 
 def orders_candidate(*columns: str) -> Candidate:
@@ -75,6 +74,18 @@ AGG_BY_STATUS = Candidate(
     output_columns=("orders.status", "agg1"),
 )
 FULL_ORDERS = orders_candidate("id", "status", "ordered_at", "total_amount")
+SEMI_ORDERS = Candidate(
+    candidate_id="orders[]/v9/r:orders",
+    sentence="orders.",
+    sql_template=f'SELECT "orders"."id", "orders"."total_amount"\n{ORDERS_FROM}'
+    '\nWHERE EXISTS (SELECT 1 FROM x WHERE "x"."n" {op1} {value1})',
+    slots=("value1",),
+    tree_key="orders[]",
+    shape_id="",
+    output_columns=("orders.id", "orders.total_amount"),
+    value_slots=MORE_THAN.value_slots,
+)
+"""A candidate whose value1 is already bound (its sentence has no blank)."""
 
 
 def where_parameters(question: str, graph: Graph | None = None) -> dict:
@@ -87,7 +98,7 @@ def test_number_filter_on_a_measure_adds_where_and_binds_the_value() -> None:
     operator = WhereOperator(shop_graph())
     question = "orders with total amount more than 100"
     parameters = where_parameters(question)
-    filtered = operator.apply(FULL_ORDERS, parameters)
+    filtered, values = operator.apply_with_values(FULL_ORDERS, parameters)
     assert filtered.sql_template.endswith(
         '\nWHERE "orders"."total_amount" {op1} {value1}'
     )
@@ -97,7 +108,6 @@ def test_number_filter_on_a_measure_adds_where_and_binds_the_value() -> None:
         "orders, with total amount, with total amount greater than 100."
     )
     assert filtered.candidate_id == f"{FULL_ORDERS.candidate_id}+where"
-    values = operator.bound_values(FULL_ORDERS, parameters)
     assert values == {"value1": 100}
     filled = fill_candidate(filtered, values=values)
     assert filled.sql.endswith('"orders"."total_amount" > %(value1)s')
@@ -108,14 +118,14 @@ def test_number_filter_on_a_measure_adds_where_and_binds_the_value() -> None:
 def test_count_orders_filter_becomes_having() -> None:
     operator = WhereOperator(shop_graph())
     parameters = where_parameters("customers with more than 2 orders")
-    filtered = operator.apply(COUNT_BY_CUSTOMER, parameters)
+    filtered, values = operator.apply_with_values(COUNT_BY_CUSTOMER, parameters)
     assert filtered.sql_template.split("\n")[-2:] == [
         'GROUP BY "orders"."customer_id"',
         'HAVING COUNT(DISTINCT "orders"."id") {op1} {value1}',
     ]
     assert "WHERE" not in filtered.sql_template
     assert filtered.sentence.endswith("with number of orders greater than 2.")
-    assert operator.bound_values(COUNT_BY_CUSTOMER, parameters) == {"value1": 2}
+    assert values == {"value1": 2}
 
 
 def test_agg_filter_repeats_the_agg_slot_in_having() -> None:
@@ -141,9 +151,8 @@ def test_group_column_filter_on_an_aggregation_goes_before_group_by() -> None:
 def test_enum_value_binds_the_label_with_equals() -> None:
     operator = WhereOperator(shop_graph())
     parameters = where_parameters("orders with status PENDING")
-    filtered = operator.apply(FULL_ORDERS, parameters)
+    filtered, values = operator.apply_with_values(FULL_ORDERS, parameters)
     assert filtered.value_slots[0].operators == ("=",)
-    values = operator.bound_values(FULL_ORDERS, parameters)
     filled = fill_candidate(filtered, values=values)
     assert filled.parameters == {"value1": "pending"}
     assert "pending" not in filled.sql
@@ -164,9 +173,8 @@ def test_date_comparisons_bind_the_right_end_of_the_range(
 ) -> None:
     operator = WhereOperator(shop_graph())
     parameters = where_parameters(f"orders {question}")
-    filtered = operator.apply(FULL_ORDERS, parameters)
+    filtered, values = operator.apply_with_values(FULL_ORDERS, parameters)
     assert tuple(s.operators[0] for s in filtered.value_slots) == operators
-    values = operator.bound_values(FULL_ORDERS, parameters)
     assert list(values.values()) == bound
     assert all(type(value) is date for value in values.values())
     assert filtered.sentence.endswith(f"on ordered at {words} March 2024.")
@@ -186,27 +194,15 @@ def test_date_without_comparison_gives_a_half_open_range() -> None:
 
 
 def test_slots_are_numbered_after_existing_value_slots() -> None:
-    graph = shop_graph()
-    candidate = Candidate(
-        candidate_id="orders[]/v9/r:orders",
-        sentence="orders.",
-        sql_template=f'SELECT "orders"."id", "orders"."total_amount"\n{ORDERS_FROM}'
-        '\nWHERE EXISTS (SELECT 1 FROM x WHERE "x"."n" {op1} {value1})',
-        slots=("value1",),
-        tree_key="orders[]",
-        shape_id="",
-        output_columns=("orders.id", "orders.total_amount"),
-        value_slots=MORE_THAN.value_slots,
-    )
-    operator = WhereOperator(graph)
-    parameters = where_parameters("total amount at least 5", graph)
-    filtered = operator.apply(candidate, parameters)
+    operator = WhereOperator(shop_graph())
+    parameters = where_parameters("total amount at least 5")
+    filtered, values = operator.apply_with_values(SEMI_ORDERS, parameters)
     assert filtered.slots == ("value1", "value2")
     assert filtered.sql_template.endswith(
         '{value1}) AND "orders"."total_amount" {op2} {value2}'
     )
-    assert operator.bound_values(candidate, parameters) == {"value2": 5}
-    filled = fill_candidate(filtered, values={"value1": 3, "value2": 5})
+    assert values == {"value2": 5}
+    filled = fill_candidate(filtered, values={"value1": 3, **values})
     assert filled.parameters == {"value1": 3, "value2": 5}
 
 
