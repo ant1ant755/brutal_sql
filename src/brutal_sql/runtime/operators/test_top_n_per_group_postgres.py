@@ -25,10 +25,11 @@ pytestmark = pytest.mark.postgres
 ORDER_COLUMNS = ("orders.id", "orders.customer_id", "orders.ordered_at")
 OLDER_ORDER = "INSERT INTO joins_shop.orders VALUES (14, 1, '2025-12-01', 3.00)"
 TIED_ORDER = "INSERT INTO joins_shop.orders VALUES (15, 1, '2026-02-10', 2.00)"
+PRODUCT_ITEMS = "order_items+products[order_items_product_id_fkey:inner:]"
 CUSTOMER_COLUMNS = {"orders.customer_id", "customer.id", "complaints.customer_id"}
 HAND_WRITTEN = """SELECT id, customer_id FROM (
     SELECT o.id, o.customer_id, ROW_NUMBER() OVER (
-        PARTITION BY o.customer_id ORDER BY o.ordered_at DESC) AS rn
+        PARTITION BY o.customer_id ORDER BY o.ordered_at DESC NULLS LAST) AS rn
     FROM joins_shop.orders AS o) AS t
 WHERE rn <= 2"""
 
@@ -141,3 +142,29 @@ def test_every_ranked_candidate_runs_on_joins_shop(
         filled = fill_candidate(ranked, functions, values)
         rows = connection.exec_driver_sql(filled.sql, filled.parameters).fetchall()
         assert all(row[-1] <= 2 for row in rows)
+
+
+def test_aggregation_grouped_by_the_partition_alone_does_not_apply(
+    graph: Graph, candidates: list[Candidate]
+) -> None:
+    operator = TopNPerGroupOperator(graph)
+    for question in (
+        "top 1 customer by total amount per country",
+        "top 3 products by quantity per category",
+    ):
+        parameters = group_parameters(question)
+        aggregations = [c for c in candidates if c.is_aggregation]
+        assert not any(operator.applies_to(c, parameters) for c in aggregations)
+
+
+def test_top_product_by_quantity_per_category_on_a_wider_group_by(
+    graph: Graph, connection: Connection
+) -> None:
+    columns = ("products.category", "products.id", "agg1")
+    wider = find(build_candidates(graph, 2, 1, 2, 1), PRODUCT_ITEMS, columns)
+    operator = TopNPerGroupOperator(graph)
+    parameters = group_parameters("top 1 product by quantity per category")
+    ranked, values = operator.apply_with_values(wider, parameters)
+    filled = fill_candidate(ranked, {"agg1": "SUM"}, values)
+    rows = connection.exec_driver_sql(filled.sql, filled.parameters).fetchall()
+    assert rows == [("office", 1, 7, 1)]

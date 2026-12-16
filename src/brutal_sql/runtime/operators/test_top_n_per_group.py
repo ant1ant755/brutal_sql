@@ -2,9 +2,12 @@
 
 from types import MappingProxyType
 
+import pytest
+
 from brutal_sql.candidates import Candidate, fill_candidate
 from brutal_sql.runtime import OperatorRegistry, read_hints
 from brutal_sql.runtime.hints import Hint, MatchedWords
+from brutal_sql.runtime.operator import OperatorError
 from brutal_sql.runtime.operators import TopNPerGroupOperator, WhereOperator
 from brutal_sql.runtime.operators.test_where import (
     COUNT_BY_CUSTOMER,
@@ -100,11 +103,35 @@ def test_rank_slot_follows_a_where_filter() -> None:
     assert '"orders"."total_amount" > %(value1)s' in filled.sql
 
 
-def test_aggregation_candidate_ranks_its_groups() -> None:
+COUNT_BY_CUSTOMER_AND_STATUS = Candidate(
+    candidate_id="orders[]/g5/r:orders",
+    sentence="orders, number of orders, by customer id and status.",
+    sql_template='SELECT "orders"."customer_id", "orders"."status", COUNT(DISTINCT '
+    '"orders"."id") AS "count_orders"\nFROM "shop"."orders" AS "orders"\n'
+    'GROUP BY "orders"."customer_id", "orders"."status"',
+    slots=(),
+    tree_key="orders[]",
+    shape_id="orders[]/g5",
+    output_columns=("orders.customer_id", "orders.status", "count_orders"),
+)
+
+
+def test_aggregation_ranks_groups_of_a_wider_group_by() -> None:
+    question = "top 2 statuses by number of orders per customer"
+    parameters = group_parameters(question)
+    ranked = OPERATOR.apply(COUNT_BY_CUSTOMER_AND_STATUS, parameters)
+    assert 'PARTITION BY "orders"."customer_id" ORDER BY COUNT(DISTINCT' in (
+        ranked.sql_template
+    )
+    assert ranked.sentence.endswith("top 2 by number of orders per customer.")
+
+
+def test_aggregation_grouped_by_the_partition_alone_does_not_apply() -> None:
     question = "top 2 customers by number of orders per customer"
-    ranked = OPERATOR.apply(COUNT_BY_CUSTOMER, group_parameters(question))
-    assert 'ORDER BY COUNT(DISTINCT "orders"."id") DESC' in ranked.sql_template
-    assert 'GROUP BY "orders"."customer_id"\n) AS "ranked"' in ranked.sql_template
+    parameters = group_parameters(question)
+    assert not OPERATOR.applies_to(COUNT_BY_CUSTOMER, parameters)
+    with pytest.raises(OperatorError, match="does not apply"):
+        OPERATOR.apply(COUNT_BY_CUSTOMER, parameters)
 
 
 def test_registry_runs_the_operator_by_hint_name() -> None:

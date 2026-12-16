@@ -65,6 +65,10 @@ def test_does_not_apply_when_partition_is_the_sort_column() -> None:
     assert not OPERATOR.applies_to(ORDERS, group_parameters(question))
 
 
+def test_does_not_apply_per_the_key_of_a_lone_table() -> None:
+    assert not OPERATOR.applies_to(ORDERS, group_parameters("latest 2 per order"))
+
+
 def test_does_not_apply_without_a_hint() -> None:
     assert not OPERATOR.applies_to(ORDERS, {})
     assert not OPERATOR.applies_to(ORDERS, {"question": LATEST})

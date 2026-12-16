@@ -15,17 +15,30 @@ A trailing plural is dropped first ("customers" -> "customer", "categories"
 Within a rule, output order decides. COUNT and AGG columns are never a
 partition. No match means there is no partition column, and the operator
 does not apply.
+
+A partition with only one row in each group ranks nothing: every row is
+first, so "top 3 per category" would cut no rows yet still say it did.
+is_one_row_per_group finds the two cases the SQL shows: an aggregation
+grouped by the partition alone, and the primary key of the only table of a
+plain candidate.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from brutal_sql.candidates import Candidate
 from brutal_sql.graph import ColumnRole, Graph
-from brutal_sql.runtime.operators.select_items import OutputItem, output_items
+from brutal_sql.runtime.operators.select_items import (
+    OutputItem,
+    output_items,
+    split_select_items,
+)
 from brutal_sql.sentences.roles import readable_name
 
 KEY_SUFFIX = "_id"
+GROUP_BY = "GROUP BY "
+JOIN_LINE = re.compile(r"[A-Z ]*JOIN ")
 
 
 @dataclass(frozen=True)
@@ -99,3 +112,22 @@ def _foreign_key_name(item: OutputItem) -> str | None:
     if item.role is not ColumnRole.KEY or not column.lower().endswith(KEY_SUFFIX):
         return None
     return column[: -len(KEY_SUFFIX)] or None
+
+
+def is_one_row_per_group(
+    graph: Graph, candidate: Candidate, partition: OutputItem
+) -> bool:
+    """Return True if every group of partition holds exactly one row.
+
+    That is an aggregation whose GROUP BY is the partition alone, or a
+    plain candidate with no JOIN partitioned by its table's primary key.
+    """
+    lines = candidate.sql_template.split("\n")
+    group_by = [line for line in lines if line.startswith(GROUP_BY)]
+    if group_by:
+        columns = split_select_items(group_by[0].removeprefix(GROUP_BY))
+        return columns == [partition.expression]
+    if any(JOIN_LINE.match(line) for line in lines):
+        return False
+    keys = {node.name: tuple(node.primary_key) for node in graph.nodes}
+    return keys.get(partition.column.table) == (partition.column.column,)

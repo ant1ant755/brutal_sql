@@ -19,7 +19,9 @@ optionally "question", the text it came from. The hint gives:
   (1 when missing). It is bound as a query parameter, never written into
   the SQL (ranking_sql.py);
 * partition: the "each / per" word, resolved to an output column by
-  partition_columns.choose_partition.
+  partition_columns.choose_partition. A partition whose groups hold one row
+  each (an aggregation grouped by it alone, or the key of a lone table)
+  ranks nothing, so the operator does not apply there.
 
 The sort column is chosen as for ORDER BY / LIMIT (order_columns.py). The
 question's "ties" or "including ties" picks RANK instead of ROW_NUMBER, so
@@ -47,6 +49,7 @@ from brutal_sql.runtime.operators.order_columns import choose_sort_item
 from brutal_sql.runtime.operators.partition_columns import (
     PartitionColumn,
     choose_partition,
+    is_one_row_per_group,
 )
 from brutal_sql.runtime.operators.ranking_sql import (
     RANK,
@@ -147,6 +150,8 @@ class TopNPerGroupOperator(Operator):
             self._graph, candidate, request.hint.words, request.question
         )
         if partition is None or item is None or item.name == partition.item.name:
+            return None
+        if is_one_row_per_group(self._graph, candidate, partition.item):
             return None
         function = rank_function(request.question)
         return TopNPerGroup(partition, item, request.direction, request.n, function)

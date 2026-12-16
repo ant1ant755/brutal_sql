@@ -4,7 +4,10 @@ import pytest
 
 from brutal_sql.candidates import Candidate
 from brutal_sql.runtime.operators import choose_partition
-from brutal_sql.runtime.operators.partition_columns import singular
+from brutal_sql.runtime.operators.partition_columns import (
+    is_one_row_per_group,
+    singular,
+)
 from brutal_sql.runtime.operators.test_where import (
     COUNT_BY_CUSTOMER,
     orders_candidate,
@@ -83,3 +86,21 @@ def test_an_aggregate_is_never_the_partition() -> None:
 @pytest.mark.parametrize("word", ["", "   ", None, 3, ("customer",)])
 def test_no_partition_for_a_blank_or_non_string_word(word: object) -> None:
     assert choose_partition(GRAPH, ORDERS, word) is None
+
+
+def test_one_row_per_group_for_an_aggregation_grouped_by_the_partition() -> None:
+    partition = choose_partition(GRAPH, COUNT_BY_CUSTOMER, "customer")
+    assert is_one_row_per_group(GRAPH, COUNT_BY_CUSTOMER, partition.item)
+
+
+def test_one_row_per_group_for_the_key_of_a_lone_table() -> None:
+    partition = choose_partition(GRAPH, ORDERS, "orders")
+    assert partition.item.name == "orders.id"
+    assert is_one_row_per_group(GRAPH, ORDERS, partition.item)
+
+
+def test_several_rows_per_group_for_a_foreign_key_or_a_joined_key() -> None:
+    by_customer = choose_partition(GRAPH, ORDERS, "customer")
+    assert not is_one_row_per_group(GRAPH, ORDERS, by_customer.item)
+    joined = choose_partition(GRAPH, CUSTOMER_ORDERS, "customer")
+    assert not is_one_row_per_group(GRAPH, CUSTOMER_ORDERS, joined.item)
