@@ -15,6 +15,16 @@ from brutal_sql.runtime.operators.agg_slots import (
     agg_slot_columns,
     rename_aggregates,
 )
+from brutal_sql.runtime.operators.order_columns import (
+    choose_sort_item,
+    is_date_wording,
+)
+from brutal_sql.runtime.operators.order_limit import (
+    OrderLimit,
+    OrderLimitOperator,
+    OrderRequest,
+    order_phrase,
+)
 from brutal_sql.runtime.operators.select_items import (
     OutputItem,
     output_items,
@@ -22,8 +32,12 @@ from brutal_sql.runtime.operators.select_items import (
 )
 from brutal_sql.runtime.operators.sql_clauses import (
     add_condition,
+    add_order_limit,
+    has_ordering,
     is_plain_select,
     left_joined_tables,
+    require_direction,
+    require_row_count,
 )
 from brutal_sql.runtime.operators.where import WhereOperator
 from brutal_sql.runtime.operators.where_binding import bind_open_slot, has_open_slot
@@ -48,7 +62,17 @@ __all__ = [
     "agg_slot_columns",
     "choose_functions",
     "rename_aggregates",
+    "OrderLimit",
+    "OrderLimitOperator",
+    "OrderRequest",
     "OutputItem",
+    "add_order_limit",
+    "choose_sort_item",
+    "has_ordering",
+    "is_date_wording",
+    "order_phrase",
+    "require_direction",
+    "require_row_count",
     "WhereFilter",
     "WhereOperator",
     "add_condition",
