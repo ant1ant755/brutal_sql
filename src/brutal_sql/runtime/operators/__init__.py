@@ -25,6 +25,15 @@ from brutal_sql.runtime.operators.order_limit import (
     OrderRequest,
     order_phrase,
 )
+from brutal_sql.runtime.operators.partition_columns import (
+    PartitionColumn,
+    choose_partition,
+)
+from brutal_sql.runtime.operators.ranking_sql import (
+    rank_function,
+    rank_slot,
+    rank_within_groups,
+)
 from brutal_sql.runtime.operators.select_items import (
     OutputItem,
     output_items,
@@ -38,6 +47,12 @@ from brutal_sql.runtime.operators.sql_clauses import (
     left_joined_tables,
     require_direction,
     require_row_count,
+)
+from brutal_sql.runtime.operators.top_n_per_group import (
+    GroupRequest,
+    TopNPerGroup,
+    TopNPerGroupOperator,
+    group_phrase,
 )
 from brutal_sql.runtime.operators.where import WhereOperator
 from brutal_sql.runtime.operators.where_binding import bind_open_slot, has_open_slot
@@ -66,6 +81,15 @@ __all__ = [
     "OrderLimitOperator",
     "OrderRequest",
     "OutputItem",
+    "GroupRequest",
+    "PartitionColumn",
+    "TopNPerGroup",
+    "TopNPerGroupOperator",
+    "choose_partition",
+    "group_phrase",
+    "rank_function",
+    "rank_slot",
+    "rank_within_groups",
     "add_order_limit",
     "choose_sort_item",
     "has_ordering",
