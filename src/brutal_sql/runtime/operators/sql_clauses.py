@@ -12,6 +12,11 @@ searching the text:
 When the clause is already there (a SEMI edge's WHERE EXISTS), the condition
 is joined to it with AND.
 
+add_order_limit (M5.07) sorts the rows and keeps the first n, with ties:
+
+    ORDER BY "orders"."ordered_at" DESC NULLS LAST
+    FETCH FIRST 2 ROWS WITH TIES
+
 The rule this relies on: an outer clause starts a line, and a subquery stays
 on one line. A template that breaks it is not a plain SELECT and is never
 changed here: a WITH query (its CTE has WHERE lines), a set operation (a
@@ -28,6 +33,12 @@ SELECT = "SELECT "
 CLAUSE_ORDER = ("WHERE", "GROUP BY", "HAVING", "ORDER BY", "LIMIT")
 """The outer clauses after FROM and JOIN, in the order SQL needs them."""
 CONDITION_CLAUSES = ("WHERE", "HAVING")
+ORDERING_CLAUSES = ("ORDER BY", "LIMIT", "OFFSET", "FETCH")
+"""Outer clauses that already sort or cut the rows (M5.07)."""
+DIRECTIONS = ("ASC", "DESC")
+"""The only sort directions that ever reach the SQL."""
+BIGINT_MAX = 2**63 - 1
+"""The largest row count FETCH FIRST takes in Postgres."""
 SET_OPERATIONS = ("UNION", "INTERSECT", "EXCEPT")
 LEFT_JOIN = "LEFT JOIN "
 ALIAS = re.compile(r' AS "((?:[^"]|"")+)"')
@@ -122,3 +133,56 @@ def _insert_position(lines: list[str], clause: str) -> int:
         if _clause_of(line) in later:
             return index
     return len(lines)
+
+
+def has_ordering(sql: str) -> bool:
+    """Return True if sql has an outer ORDER BY, LIMIT, OFFSET or FETCH line.
+
+    Raises OperatorError if sql is not a string.
+    """
+    if not isinstance(sql, str):
+        raise OperatorError(f"sql must be a string, got {type(sql).__name__}")
+    starts = tuple(f"{clause} " for clause in ORDERING_CLAUSES)
+    return any(line.startswith(starts) for line in sql.split("\n"))
+
+
+def require_direction(direction: object) -> str:
+    """Return direction if it is "ASC" or "DESC"; raise OperatorError if not."""
+    if type(direction) is not str or direction not in DIRECTIONS:
+        raise OperatorError(f"direction must be one of {DIRECTIONS}")
+    return direction
+
+
+def require_row_count(n: object) -> int:
+    """Return n if it is a whole number from 1 to BIGINT_MAX.
+
+    bool, float and str are refused, so only a checked int literal can reach
+    the SQL. Raises OperatorError, naming the type only.
+    """
+    if type(n) is not int or not 1 <= n <= BIGINT_MAX:
+        raise OperatorError(
+            f"n must be a whole number from 1 to {BIGINT_MAX}, got "
+            f"{type(n).__name__} outside that range or of the wrong type"
+        )
+    return n
+
+
+def add_order_limit(sql: str, expression: str, direction: str, n: int) -> str:
+    """Return sql sorted by expression, keeping the first n rows and their ties.
+
+    Adds "ORDER BY <expression> <direction> NULLS LAST" and "FETCH FIRST <n>
+    ROWS WITH TIES" as the last lines. NULLS LAST keeps rows with no value
+    from coming first under DESC. Raises OperatorError if direction is not
+    ASC or DESC, n is not a whole number of at least 1, expression is blank,
+    or sql is not a plain SELECT or already sorts or cuts its rows.
+    """
+    direction = require_direction(direction)
+    n = require_row_count(n)
+    if not isinstance(expression, str) or not expression.strip():
+        raise OperatorError("expression must be a non-blank string")
+    if not is_plain_select(sql) or has_ordering(sql):
+        raise OperatorError("only a plain SELECT with no ordering can be sorted")
+    return (
+        f"{sql}\nORDER BY {expression} {direction} NULLS LAST"
+        f"\nFETCH FIRST {n} ROWS WITH TIES"
+    )
