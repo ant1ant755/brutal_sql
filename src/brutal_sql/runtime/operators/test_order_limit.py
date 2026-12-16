@@ -55,14 +55,19 @@ def test_customer_with_the_most_orders_sorts_by_the_count() -> None:
         'ORDER BY COUNT(DISTINCT "orders"."id") DESC NULLS LAST',
         "FETCH FIRST 1 ROWS WITH TIES",
     ]
-    assert ordered.sentence.endswith("by customer id, with the most orders.")
+    assert ordered.sentence.endswith(
+        "by customer id, with the highest number of orders."
+    )
 
 
 def test_phrases_for_each_kind_of_column() -> None:
     cases = {
         "earliest order": (FULL_ORDERS, "earliest by ordered at"),
         "top 3 orders by total amount": (FULL_ORDERS, "top 3 by total amount"),
-        "customer with the fewest orders": (COUNT_BY_CUSTOMER, "the fewest orders"),
+        "customer with the fewest orders": (
+            COUNT_BY_CUSTOMER,
+            "the lowest number of orders",
+        ),
         "status with the lowest total amount": (AGG_BY_STATUS, "the lowest total"),
     }
     for question, (candidate, phrase) in cases.items():

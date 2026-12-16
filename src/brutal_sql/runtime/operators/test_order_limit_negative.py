@@ -91,6 +91,9 @@ def test_direction_outside_the_allowlist_raises(direction: object) -> None:
     parameters = {"hint": make_hint(direction=direction)}
     with pytest.raises(OperatorError, match="direction must be one of"):
         OPERATOR.applies_to(FULL_ORDERS, parameters)
+
+
+def test_hint_without_a_direction_raises() -> None:
     with pytest.raises(OperatorError, match="direction must be one of"):
         OPERATOR.applies_to(FULL_ORDERS, {"hint": make_hint()})
 

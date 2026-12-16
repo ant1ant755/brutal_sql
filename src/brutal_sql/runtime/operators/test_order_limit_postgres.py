@@ -102,3 +102,21 @@ def test_which_customer_spent_the_most_chains_agg_fill_on_joins_shop(
         summed, {"hint": hint, "question": question}
     )
     assert run(connection, ordered) == [(1, Decimal("14.50"))]
+
+
+def test_most_orders_sorts_only_counts_of_orders_on_joins_shop(
+    graph: Graph, candidates: list[Candidate]
+) -> None:
+    operator = OrderLimitOperator(graph)
+    parameters = order_parameters("customer with the most orders")
+    chosen = [
+        operator.choose(c, parameters).item.name
+        for c in candidates
+        if c.is_aggregation and operator.applies_to(c, parameters)
+    ]
+    assert chosen and set(chosen) == {"count_orders"}
+    counts_of_customers = [
+        c for c in candidates if "count_customer" in c.output_columns
+    ]
+    assert counts_of_customers
+    assert not any(operator.applies_to(c, parameters) for c in counts_of_customers)

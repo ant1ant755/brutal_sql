@@ -14,7 +14,8 @@ from. The hint gives:
 * direction: "ASC" or "DESC", nothing else;
 * n: how many rows to keep, a whole number of at least 1 (1 when missing,
   e.g. "the most", "latest"). It is written as a checked int literal, not a
-  bound parameter;
+  bound parameter. An n too large for SQL (above BIGINT_MAX) means the
+  operator does not apply; n below 1 or not an int raises;
 * sort_column (optional): the output column to sort by, e.g. "agg1".
 
 The sort column is chosen by order_columns.choose_sort_item. FETCH FIRST n
@@ -38,15 +39,15 @@ from brutal_sql.runtime.operator import (
     require_operator_input,
 )
 from brutal_sql.runtime.operators.order_columns import choose_sort_item
-from brutal_sql.runtime.operators.select_items import COUNT_PREFIX, OutputItem
+from brutal_sql.runtime.operators.select_items import OutputItem
 from brutal_sql.runtime.operators.sql_clauses import (
+    BIGINT_MAX,
     add_order_limit,
     has_ordering,
     is_plain_select,
     require_direction,
     require_row_count,
 )
-from brutal_sql.sentences.roles import readable_name
 
 ORDER_LIMIT = "order_limit"
 DEFAULT_ROW_COUNT = 1
@@ -140,8 +141,9 @@ def read_order_parameters(
 ) -> tuple[OrderRequest | None, str | None]:
     """Return the checked "hint" and "question" parameters, None when missing.
 
-    Raises OperatorError, naming types only, if they have the wrong type,
-    the hint is not an order_limit hint, or its parameters are not valid.
+    The request is also None when its n is too large for SQL. Raises
+    OperatorError, naming types only, if they have the wrong type, the hint
+    is not an order_limit hint, or its parameters are not valid.
     """
     question = parameters.get("question")
     if question is not None and not isinstance(question, str):
@@ -156,14 +158,20 @@ def read_order_parameters(
     return read_request(hint), question
 
 
-def read_request(hint: Hint) -> OrderRequest:
+def read_request(hint: Hint) -> OrderRequest | None:
     """Return the hint's direction, n (default 1) and sort column, checked.
 
-    Raises OperatorError if direction is not ASC or DESC, n is not a whole
-    number of at least 1, or sort_column is not a string.
+    Returns None for a whole number n above BIGINT_MAX: a question can say
+    "top 99999999999999999999", and that only means the operator does not
+    apply, so the other operators are still tried. Raises OperatorError if
+    direction is not ASC or DESC, n is not a whole number of at least 1, or
+    sort_column is not a string.
     """
     direction = require_direction(hint.parameters.get("direction"))
-    n = require_row_count(hint.parameters.get("n", DEFAULT_ROW_COUNT))
+    n = hint.parameters.get("n", DEFAULT_ROW_COUNT)
+    if type(n) is int and n > BIGINT_MAX:
+        return None
+    n = require_row_count(n)
     sort_column = hint.parameters.get("sort_column")
     if sort_column is not None and not isinstance(sort_column, str):
         raise OperatorError(
@@ -175,8 +183,10 @@ def read_request(hint: Hint) -> OrderRequest:
 def order_phrase(order: OrderLimit) -> str:
     """Return the words the ordering adds to the sentence.
 
-    "latest 2 by ordered at", "with the most orders", "with the highest total
-    amount", "top 3 by total amount" (and earliest, fewest, lowest, bottom).
+    "latest 2 by ordered at", "with the highest number of orders", "with the
+    highest total amount", "top 3 by total amount" (and earliest, lowest,
+    bottom). A COUNT reads by its words, "number of orders", so the phrase
+    does not depend on whether the table's name is plural.
     """
     item, descending = order.item, order.direction == "DESC"
     count = "" if order.n == 1 else f" {order.n}"
@@ -184,7 +194,4 @@ def order_phrase(order: OrderLimit) -> str:
         return f"{'latest' if descending else 'earliest'}{count} by {item.words}"
     if order.n > 1:
         return f"{'top' if descending else 'bottom'} {order.n} by {item.words}"
-    if item.is_aggregate and item.name.startswith(COUNT_PREFIX):
-        table = readable_name(item.column.table)
-        return f"with the {'most' if descending else 'fewest'} {table}"
     return f"with the {'highest' if descending else 'lowest'} {item.words}"
