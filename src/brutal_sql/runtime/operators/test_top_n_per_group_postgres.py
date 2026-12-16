@@ -25,6 +25,7 @@ pytestmark = pytest.mark.postgres
 ORDER_COLUMNS = ("orders.id", "orders.customer_id", "orders.ordered_at")
 OLDER_ORDER = "INSERT INTO joins_shop.orders VALUES (14, 1, '2025-12-01', 3.00)"
 TIED_ORDER = "INSERT INTO joins_shop.orders VALUES (15, 1, '2026-02-10', 2.00)"
+CUSTOMER_ORDERS = "customer+orders[orders_customer_id_fkey:inner:]"
 PRODUCT_ITEMS = "order_items+products[order_items_product_id_fkey:inner:]"
 CUSTOMER_COLUMNS = {"orders.customer_id", "customer.id", "complaints.customer_id"}
 HAND_WRITTEN = """SELECT id, customer_id FROM (
@@ -168,3 +169,34 @@ def test_top_product_by_quantity_per_category_on_a_wider_group_by(
     filled = fill_candidate(ranked, {"agg1": "SUM"}, values)
     rows = connection.exec_driver_sql(filled.sql, filled.parameters).fetchall()
     assert rows == [("office", 1, 7, 1)]
+
+
+@pytest.mark.parametrize(
+    ("columns", "question"),
+    [
+        (
+            ("customer.country", "customer.id", "count_orders"),
+            "top 1 country by number of orders per customer",
+        ),
+        (("orders.id", "orders.ordered_at", "agg1"), "latest 1 per order"),
+    ],
+)
+def test_group_by_a_key_and_its_own_columns_does_not_apply(
+    graph: Graph, columns: tuple[str, ...], question: str
+) -> None:
+    tree_key = CUSTOMER_ORDERS if columns[0].startswith("customer") else "orders[]"
+    candidate = find(build_candidates(graph, 2, 1, 2, 1), tree_key, columns)
+    operator = TopNPerGroupOperator(graph)
+    assert not operator.applies_to(candidate, group_parameters(question))
+
+
+def test_customer_join_orders_ranks_per_customer_but_not_per_order(
+    graph: Graph, candidates: list[Candidate], connection: Connection
+) -> None:
+    columns = ("customer.id", "orders.id", "orders.customer_id", "orders.ordered_at")
+    joined = find(candidates, CUSTOMER_ORDERS, columns)
+    operator = TopNPerGroupOperator(graph)
+    per_order = group_parameters("latest 1 customer per order")
+    assert not operator.applies_to(joined, per_order)
+    rows = run_ranked(graph, joined, "latest 1 order per customer", connection)
+    assert sorted(row[1] for row in rows) == [11, 12]

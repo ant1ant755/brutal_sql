@@ -20,8 +20,8 @@ optionally "question", the text it came from. The hint gives:
   the SQL (ranking_sql.py);
 * partition: the "each / per" word, resolved to an output column by
   partition_columns.choose_partition. A partition whose groups hold one row
-  each (an aggregation grouped by it alone, or the key of a lone table)
-  ranks nothing, so the operator does not apply there.
+  each ranks nothing, so the operator does not apply there
+  (group_sizes.is_one_row_per_group).
 
 The sort column is chosen as for ORDER BY / LIMIT (order_columns.py). The
 question's "ties" or "including ties" picks RANK instead of ROW_NUMBER, so
@@ -45,11 +45,11 @@ from brutal_sql.runtime.operator import (
     Rewrite,
     require_operator_input,
 )
+from brutal_sql.runtime.operators.group_sizes import is_one_row_per_group
 from brutal_sql.runtime.operators.order_columns import choose_sort_item
 from brutal_sql.runtime.operators.partition_columns import (
     PartitionColumn,
     choose_partition,
-    is_one_row_per_group,
 )
 from brutal_sql.runtime.operators.ranking_sql import (
     RANK,
