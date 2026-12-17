@@ -152,3 +152,15 @@ def test_a_left_joined_measure_is_not_compared() -> None:
 def test_column_form_without_two_columns_of_one_kind_does_not_apply() -> None:
     hint = Hint("compare_group", {"comparison": ">"}, (), "test")
     assert OPERATOR.applies_to(ORDERS, {"hint": hint, "question": ABOVE}) is False
+
+
+def test_a_measure_partition_is_not_a_group() -> None:
+    orders = orders_candidate("id", "customer_id", "total_amount", "discount")
+    for partition, expected in (("discount", False), ("customer", True)):
+        hint = make_group_hint(
+            comparison=">",
+            function="AVG",
+            partition=partition,
+            column="orders.total_amount",
+        )
+        assert OPERATOR.applies_to(orders, {"hint": hint}) is expected, partition

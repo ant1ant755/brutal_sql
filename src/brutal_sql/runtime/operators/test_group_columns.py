@@ -14,6 +14,8 @@ from brutal_sql.runtime.hints import MatchedWords
 from brutal_sql.runtime.operators import choose_column_pair
 from brutal_sql.runtime.operators.group_columns import (
     comparable_roles,
+    has_aggregate_words,
+    names_a_column,
     physical_column,
     table_names,
 )
@@ -26,7 +28,7 @@ from brutal_sql.runtime.operators.test_where import ORDERS_NODE, shop_graph
 
 GREATER = MatchedWords("greater than", 21, 33)
 QUESTION = "employee with salary greater than managers salary"
-PRICES = ("orders.total_amount", "products.unit_price")
+PRICES = ("order_items.unit_price", "products.unit_price")
 
 
 def item(table: str, column: str, role: ColumnRole | None) -> OutputItem:
@@ -38,18 +40,21 @@ def item(table: str, column: str, role: ColumnRole | None) -> OutputItem:
 
 
 def products_graph() -> Graph:
-    """Return orders and products, each with a measure."""
+    """Return orders, order_items and products; the last two have a unit_price."""
     price = EntityAttribute("unit_price", "unit_price", ColumnRole.MEASURE)
     key = EntityAttribute("id", "id", ColumnRole.KEY)
     products = EntityNode("products", [key, price], primary_key=("id",))
-    return Graph("shop", [ORDERS_NODE, products])
+    items = EntityNode("order_items", [key, price], primary_key=("id",))
+    return Graph("shop", [ORDERS_NODE, items, products])
 
 
-def price_items() -> tuple[OutputItem, OutputItem]:
-    """Return orders.total_amount and products.unit_price as output items."""
-    total = item("orders", "total_amount", ColumnRole.MEASURE)
-    price = item("products", "unit_price", ColumnRole.MEASURE)
-    return total, price
+def price_items() -> tuple[OutputItem, ...]:
+    """Return order_items.unit_price, products.unit_price, orders.total_amount."""
+    return (
+        item("order_items", "unit_price", ColumnRole.MEASURE),
+        item("products", "unit_price", ColumnRole.MEASURE),
+        item("orders", "total_amount", ColumnRole.MEASURE),
+    )
 
 
 def comparison_words(question: str) -> MatchedWords:
@@ -121,7 +126,7 @@ def test_choose_column_pair_refuses_bad_questions() -> None:
 
 
 def test_two_tables_the_question_names_are_compared() -> None:
-    question = "orders with total amount greater than products unit price"
+    question = "order items with unit price greater than products unit price"
     words = comparison_words(question)
     pair = choose_column_pair(products_graph(), price_items(), words, question)
     assert pair is not None and pair.right_table == "products"
@@ -129,9 +134,31 @@ def test_two_tables_the_question_names_are_compared() -> None:
 
 
 def test_two_tables_need_the_left_table_named() -> None:
-    question = "with total amount greater than products unit price"
+    question = "with unit price greater than products unit price"
     words = comparison_words(question)
     assert choose_column_pair(products_graph(), price_items(), words, question) is None
+
+
+def test_columns_of_different_names_are_not_compared() -> None:
+    question = "orders with total amount greater than products unit price"
+    words = comparison_words(question)
+    assert choose_column_pair(products_graph(), price_items(), words, question) is None
+
+
+def test_an_aggregate_word_before_the_right_column_is_not_a_row_value() -> None:
+    for word in ("average", "total", "sum of the", "highest"):
+        question = (
+            f"order items with unit price greater than the {word} products unit price"
+        )
+        words = comparison_words(question)
+        found = choose_column_pair(products_graph(), price_items(), words, question)
+        assert found is None, word
+
+
+def test_has_aggregate_words() -> None:
+    assert has_aggregate_words(" the average ") and has_aggregate_words("SUM of")
+    assert not has_aggregate_words(" products ") and not has_aggregate_words("")
+    assert not has_aggregate_words(" totally ")
 
 
 def test_a_derived_summary_column_is_never_a_side() -> None:
@@ -144,3 +171,12 @@ def test_a_derived_summary_column_is_never_a_side() -> None:
     ):
         words = comparison_words(question)
         assert choose_column_pair(shop, (summary, total), words, question) is None
+
+
+def test_names_a_column_by_either_name() -> None:
+    assert names_a_column(staff_graph(), "employees with a salary")
+    assert names_a_column(staff_graph(), "hired at before 2020")
+    assert not names_a_column(
+        staff_graph(), "employees earning more than their manager"
+    )
+    assert not names_a_column(staff_graph(), "")

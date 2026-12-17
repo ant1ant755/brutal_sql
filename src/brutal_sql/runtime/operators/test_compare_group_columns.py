@@ -161,14 +161,38 @@ def test_columns_of_different_types_are_never_compared() -> None:
         assert OPERATOR.applies_to(candidate, parameters) is False, words
 
 
-def test_two_measures_of_one_role_across_aliases_are_compared() -> None:
+def test_two_measures_of_different_names_are_not_compared() -> None:
     mixed = staff_candidate("employee.salary", "managers.bonus")
     question = "employee with salary greater than managers bonus"
-    compared = OPERATOR.apply(mixed, column_parameters(question))
+    assert OPERATOR.applies_to(mixed, column_parameters(question)) is False
+
+
+def test_an_average_of_the_right_side_is_not_a_row_value() -> None:
+    question = "employee with salary greater than the average managers salary"
+    assert OPERATOR.applies_to(SALARIES, column_parameters(question)) is False
+
+
+def test_earning_more_than_their_manager_compares_the_only_pair() -> None:
+    question = "employees earning more than their manager"
+    compared = OPERATOR.apply(SALARIES, column_parameters(question))
     assert compared.sql_template.endswith(
-        'WHERE "employee"."salary" > "managers"."bonus"'
+        'WHERE "employee"."salary" > "managers"."salary"'
     )
-    assert compared.sentence.endswith("with salary greater than managers bonus.")
+    assert compared.sentence.endswith("with salary greater than managers salary.")
+
+
+def test_an_unnamed_comparison_needs_one_pair_and_both_tables() -> None:
+    two_pairs = staff_candidate(
+        "employee.salary", "managers.salary", "employee.bonus", "managers.bonus"
+    )
+    for candidate, question in (
+        (two_pairs, "employees earning more than their manager"),
+        (SALARIES, "staff earning more than their manager"),
+        (SALARIES, "employees earning more than the average manager"),
+        (SALARIES, "employees earning more than 5000"),
+    ):
+        parameters = column_parameters(question)
+        assert OPERATOR.applies_to(candidate, parameters) is False, question
 
 
 @pytest.mark.parametrize(

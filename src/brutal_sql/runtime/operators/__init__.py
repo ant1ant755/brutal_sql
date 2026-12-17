@@ -37,6 +37,7 @@ from brutal_sql.runtime.operators.group_columns import ColumnPair, choose_column
 from brutal_sql.runtime.operators.group_value import (
     average_within_groups,
     column_hint,
+    possessive_group_hint,
 )
 from brutal_sql.runtime.operators.order_columns import (
     choose_sort_item,
@@ -114,6 +115,7 @@ __all__ = [
     "average_within_groups",
     "choose_column_pair",
     "column_hint",
+    "possessive_group_hint",
     "CompareOverall",
     "CompareOverallOperator",
     "CompareRequest",

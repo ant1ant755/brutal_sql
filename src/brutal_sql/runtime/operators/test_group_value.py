@@ -9,6 +9,7 @@ from brutal_sql.runtime.operators import average_within_groups, column_hint
 from brutal_sql.runtime.operators.group_value import (
     column_comparison,
     group_average_pair,
+    possessive_group_hint,
 )
 
 ORDERS_SQL = (
@@ -62,6 +63,7 @@ def test_average_within_groups_wraps_the_select() -> None:
         'SELECT "orders"."id", "orders"."total_amount", AVG("orders"."total_amount")'
         ' OVER (PARTITION BY "orders"."customer_id") AS "group_avg"',
         'FROM "shop"."orders" AS "orders"',
+        'WHERE "orders"."customer_id" IS NOT NULL',
         ') AS "grouped"',
         'WHERE "grouped"."total_amount" > "grouped"."group_avg"',
     ]
@@ -105,3 +107,40 @@ def test_column_hint_refuses_other_hints() -> None:
     above = read_hints("orders above average per customer")
     assert all(column_hint(hint) is None for hint in above)
     assert column_hint("where") is None and column_hint(None) is None
+
+
+@pytest.mark.parametrize(
+    ("question", "comparison", "partition"),
+    [
+        ("orders above the customer's average amount", ">", "customer"),
+        ("orders below their customer's average total amount", "<", "customer"),
+        ("orders above that customers' average amount", ">", "customer"),
+        ("products below its category's average price", "<", "category"),
+    ],
+)
+def test_possessive_group_hint_reads_the_partition(
+    question: str, comparison: str, partition: str
+) -> None:
+    hint = possessive_group_hint(question)
+    assert hint is not None and hint.operator == "compare_group"
+    assert dict(hint.parameters) == {
+        "comparison": comparison,
+        "function": "AVG",
+        "partition": partition,
+    }
+    assert question[hint.words[0].start : hint.words[0].end] == hint.words[0].text
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "orders above average per customer",
+        "orders above the average amount",
+        "orders with the customer's average amount",
+        "orders above the customer average",
+        None,
+        5,
+    ],
+)
+def test_possessive_group_hint_needs_the_whole_phrase(question: object) -> None:
+    assert possessive_group_hint(question) is None

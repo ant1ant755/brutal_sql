@@ -38,6 +38,7 @@ def test_above_average_per_customer_wraps_with_a_window() -> None:
         'SELECT "orders"."id", "orders"."customer_id", "orders"."total_amount", '
         + WINDOW,
         'FROM "shop"."orders" AS "orders"',
+        'WHERE "orders"."customer_id" IS NOT NULL',
         ') AS "grouped"',
         'WHERE "grouped"."total_amount" > "grouped"."group_avg"',
     ]

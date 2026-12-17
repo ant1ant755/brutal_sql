@@ -13,15 +13,16 @@ Otherwise "orders above their customer's average" on orders joined to their
 items would weigh an order by its number of items, and the operator does
 not apply. Nor does it where it would say nothing: a partition whose groups
 hold one row (each row is its own average), or the measure as its own
-partition. The outer query names the measure by its column name, so that
-name must be unique among the output columns, and no output column may
-already be called group_avg.
+partition, or a partition that is a measure or a date. Rows whose
+partition is NULL are left out (group_value.py). The outer query names the
+measure by its column name, so that name must be unique among the output
+columns, and no output column may already be called group_avg.
 """
 
 from dataclasses import dataclass
 
 from brutal_sql.candidates import Candidate
-from brutal_sql.graph import Graph
+from brutal_sql.graph import ColumnRole, Graph
 from brutal_sql.runtime.hints import Hint
 from brutal_sql.runtime.operators.compare_columns import (
     CompareRequest,
@@ -42,6 +43,9 @@ from brutal_sql.runtime.operators.partition_columns import (
 from brutal_sql.runtime.operators.select_items import OutputItem
 from brutal_sql.runtime.operators.sql_clauses import has_ordering, joined_tables
 from brutal_sql.runtime.operators.where import filterable_items
+
+PARTITION_ROLES = (ColumnRole.KEY, ColumnRole.CATEGORY)
+"""Groups are made by a key or a category, never by a measure or a date."""
 
 
 @dataclass(frozen=True)
@@ -104,7 +108,7 @@ def _fits_group_average(
     graph: Graph, candidate: Candidate, item: OutputItem, partition: PartitionColumn
 ) -> bool:
     """Return True if the window over the candidate gives item's group average."""
-    if partition.item.name == item.name:
+    if partition.item.role not in PARTITION_ROLES or partition.item.name == item.name:
         return False
     if not rows_match_table(graph, candidate, item.column.table):
         return False
