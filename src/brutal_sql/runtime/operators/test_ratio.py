@@ -16,8 +16,8 @@ from brutal_sql.runtime.operators import (
     ratio_expression,
     wants_percent,
 )
-from brutal_sql.runtime.operators.ratio_forms import plural, says_by
 from brutal_sql.runtime.operators.ratio_sql import replace_select_item
+from brutal_sql.runtime.operators.ratio_words import plural, says_by
 
 ORDERS_FROM = 'FROM "shop"."orders" AS "orders"'
 LEFT_COMPLAINTS = (

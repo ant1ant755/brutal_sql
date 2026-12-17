@@ -43,6 +43,8 @@ SET_OPERATIONS = ("UNION", "INTERSECT", "EXCEPT")
 LEFT_JOIN = "LEFT JOIN "
 ALIAS = re.compile(r' AS "((?:[^"]|"")+)"')
 JOIN_LINE = re.compile(r"(?:[A-Z]+ )*JOIN ")
+QUOTED_NAME = re.compile(r'"(?:[^"]|"")*"')
+WINDOW = re.compile(r"(?<![\w\"])OVER\s*\(", re.IGNORECASE)
 
 
 def is_plain_select(sql: str) -> bool:
@@ -59,6 +61,20 @@ def is_plain_select(sql: str) -> bool:
         line.startswith(SET_OPERATIONS + (")",)) or line.rstrip().endswith("(")
         for line in sql.split("\n")
     )
+
+
+def selects_a_window(sql: str) -> bool:
+    """Return True if the outer SELECT line holds a window (OVER (...)).
+
+    A window is computed over the rows left after WHERE and HAVING, so a
+    filter added after it changes its value (a ratio's share over all
+    groups, M5.11). Quoted names are skipped. Raises OperatorError if sql
+    is not a string.
+    """
+    if not isinstance(sql, str):
+        raise OperatorError(f"sql must be a string, got {type(sql).__name__}")
+    first_line = QUOTED_NAME.sub('""', sql.split("\n", 1)[0])
+    return WINDOW.search(first_line) is not None
 
 
 def left_joined_tables(sql: str) -> set[str]:

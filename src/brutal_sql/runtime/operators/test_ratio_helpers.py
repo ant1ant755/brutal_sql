@@ -18,14 +18,8 @@ from brutal_sql.runtime.operators.ratio import (
     read_ratio_request,
 )
 from brutal_sql.runtime.operators.ratio_forms import (
-    graph_names,
-    group_names,
     is_shareable,
     is_whole_count,
-    measure_names,
-    named_tables,
-    names_another_table,
-    names_any,
     single_key,
     splits_rows,
 )
@@ -33,6 +27,14 @@ from brutal_sql.runtime.operators.ratio_sql import (
     counted_with_match,
     ratio_alias,
     total_over_groups,
+)
+from brutal_sql.runtime.operators.ratio_words import (
+    graph_names,
+    group_names,
+    measure_names,
+    named_tables,
+    names_another_table,
+    names_any,
 )
 from brutal_sql.runtime.operators.select_items import output_items
 from brutal_sql.runtime.operators.test_ratio import (
@@ -78,9 +80,11 @@ def test_choose_share_finds_the_measure_and_group() -> None:
 
 def test_whole_count_and_single_key() -> None:
     count = items_of(ORDERS_WITH_COMPLAINTS)["count_orders"]
-    assert is_whole_count(GRAPH, count, {"complaints"})
-    assert not is_whole_count(GRAPH, count, {"orders"})
-    assert not is_whole_count(GRAPH, items_of(SUM_BY_COUNTRY)["agg1"], set())
+    candidate = ORDERS_WITH_COMPLAINTS
+    assert is_whole_count(GRAPH, candidate, count, {"complaints"})
+    assert not is_whole_count(GRAPH, candidate, count, {"orders"})
+    agg = items_of(SUM_BY_COUNTRY)["agg1"]
+    assert not is_whole_count(GRAPH, SUM_BY_COUNTRY, agg, set())
     assert single_key(GRAPH, "complaints") == "id"
     assert single_key(GRAPH, "nowhere") is None
 
