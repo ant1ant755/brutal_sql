@@ -50,7 +50,13 @@ POSSESSIVE_PREVIOUS = re.compile(
 
 
 def kind_words(hint: Hint) -> MatchedWords | None:
-    """Return the hint's words that name the window kind, or None."""
+    """Return the hint's words that name the window kind, or None.
+
+    A possessive hint's one span ends with its kind word ("the customer's
+    last"), so that span is returned whole.
+    """
+    if hint.rule == POSSESSIVE_RULE and hint.words:
+        return hint.words[0]
     return next((w for w in hint.words if KIND_WORDING.search(w.text)), None)
 
 

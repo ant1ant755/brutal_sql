@@ -9,7 +9,7 @@ from brutal_sql.candidates import Candidate
 from brutal_sql.graph import ColumnRole, EntityAttribute, EntityNode, Graph
 from brutal_sql.runtime.hints import Hint
 from brutal_sql.runtime.operator import OperatorError
-from brutal_sql.runtime.operators import WindowOperator
+from brutal_sql.runtime.operators import WindowOperator, possessive_window_hint
 from brutal_sql.runtime.operators.test_where import COUNT_BY_CUSTOMER, SEMI_ORDERS
 from brutal_sql.runtime.operators.test_window import (
     FROM,
@@ -180,3 +180,16 @@ def test_a_row_table_without_a_primary_key_is_refused() -> None:
     visits = plain(("visits.id", "visits.seen_at"), VISITS)
     parameters = {"hint": make_hint(kind="previous"), "question": "previous visit"}
     assert not WindowOperator(graph).applies_to(visits, parameters)
+
+
+def test_the_customers_last_order_never_measures_complaints() -> None:
+    complaints = plain(
+        ("complaints.id", "complaints.order_id", "complaints.created_at"),
+        FROM["complaints"],
+    )
+    question = "days between each complaint and the customer's last order"
+    hint = possessive_window_hint(question)
+    assert not OPERATOR.applies_to(complaints, {"hint": hint, "question": question})
+    own = "days between each complaint and the order's last complaint"
+    hint = possessive_window_hint(own)
+    assert OPERATOR.applies_to(complaints, {"hint": hint, "question": own})
