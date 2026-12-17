@@ -1,0 +1,132 @@
+"""When compare_group's form 1 (a measure against its group's average) fits (M5.10).
+
+The window AVG(measure) OVER (PARTITION BY partition) averages the rows of
+the candidate, not of the measure's table. It is the true per-group average
+only when the candidate's rows are exactly the rows of that table:
+
+* no outer WHERE or HAVING, and every inner join reached along a NOT NULL
+  foreign key (compare_columns.keeps_every_row), so no row is dropped;
+* every joined table, LEFT JOIN included, reached to-one from the measure's
+  table (group_sizes.reached_to_one), so no row is repeated.
+
+Otherwise "orders above their customer's average" on orders joined to their
+items would weigh an order by its number of items, and the operator does
+not apply. Nor does it where it would say nothing: a partition whose groups
+hold one row (each row is its own average), or the measure as its own
+partition. The outer query names the measure by its column name, so that
+name must be unique among the output columns, and no output column may
+already be called group_avg.
+"""
+
+from dataclasses import dataclass
+
+from brutal_sql.candidates import Candidate
+from brutal_sql.graph import Graph
+from brutal_sql.runtime.hints import Hint
+from brutal_sql.runtime.operators.compare_columns import (
+    CompareRequest,
+    choose_measure,
+    keeps_every_row,
+)
+from brutal_sql.runtime.operators.compare_overall import is_plain_measure
+from brutal_sql.runtime.operators.group_sizes import (
+    is_one_row_per_group,
+    reached_to_one,
+)
+from brutal_sql.runtime.operators.group_value import GROUP_AVERAGE, GROUP_COLUMN
+from brutal_sql.runtime.operators.overall_value import comparable_node
+from brutal_sql.runtime.operators.partition_columns import (
+    PartitionColumn,
+    choose_partition,
+)
+from brutal_sql.runtime.operators.select_items import OutputItem
+from brutal_sql.runtime.operators.sql_clauses import has_ordering, joined_tables
+from brutal_sql.runtime.operators.where import filterable_items
+
+
+@dataclass(frozen=True)
+class GroupCompareRequest:
+    """What a compare_group hint asks for, checked against the allowlists.
+
+    function is "AVG" with a partition for form 1; None, with no partition,
+    for form 2. column is form 1's optional output column to compare.
+    """
+
+    hint: Hint
+    comparison: str
+    function: str | None
+    partition: str | None
+    question: str | None
+    column: str | None = None
+
+
+@dataclass(frozen=True)
+class GroupAverage:
+    """Form 1 chosen for one candidate: its measure, partition and comparison."""
+
+    item: OutputItem
+    partition: PartitionColumn
+    comparison: str
+
+
+def choose_group_average(
+    graph: Graph, candidate: Candidate, request: GroupCompareRequest
+) -> GroupAverage | None:
+    """Return form 1 for the candidate, or None if it does not fit."""
+    if has_ordering(candidate.sql_template) or request.partition is None:
+        return None
+    compare = CompareRequest(
+        request.hint,
+        request.comparison,
+        GROUP_AVERAGE,
+        request.column,
+        request.question,
+    )
+    item = choose_measure(graph, group_measures(graph, candidate), compare)
+    partition = choose_partition(graph, candidate, request.partition)
+    if item is None or partition is None:
+        return None
+    if not fits_group_average(graph, candidate, item, partition):
+        return None
+    return GroupAverage(item, partition, request.comparison)
+
+
+def group_measures(graph: Graph, candidate: Candidate) -> list[OutputItem]:
+    """Return the plain measures of physical tables a filter may use."""
+    return [
+        item
+        for item in filterable_items(graph, candidate)
+        if is_plain_measure(item) and comparable_node(graph, item)
+    ]
+
+
+def fits_group_average(
+    graph: Graph, candidate: Candidate, item: OutputItem, partition: PartitionColumn
+) -> bool:
+    """Return True if the window over the candidate gives item's group average."""
+    if partition.item.name == item.name:
+        return False
+    if not rows_match_table(graph, candidate, item.column.table):
+        return False
+    if is_one_row_per_group(graph, candidate, partition.item):
+        return False
+    return has_own_name(candidate, item)
+
+
+def rows_match_table(graph: Graph, candidate: Candidate, table: str) -> bool:
+    """Return True if the candidate's rows are exactly the rows of table.
+
+    No row of table is dropped (keeps_every_row) and none is repeated: every
+    joined table is reached to-one from table.
+    """
+    if not keeps_every_row(graph, candidate, table):
+        return False
+    tables = joined_tables(candidate.sql_template)
+    return tables <= reached_to_one(graph, table, tables)
+
+
+def has_own_name(candidate: Candidate, item: OutputItem) -> bool:
+    """Return True if item's column name names one output column only, and
+    no output column is called group_avg already."""
+    bare = [column.rsplit(".", 1)[-1] for column in candidate.output_columns]
+    return bare.count(item.column.column) == 1 and GROUP_COLUMN not in bare
