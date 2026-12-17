@@ -13,6 +13,10 @@ expression because Postgres reads no SELECT alias there. A column on the
 nullable side of a LEFT JOIN is never filtered: that would turn the LEFT
 JOIN into the inner join another candidate already has.
 
+A candidate whose SELECT holds a window (a ratio's share over all groups,
+M5.11) is never filtered: the window is computed after WHERE and HAVING, so
+a filter would change it (every share would become 1).
+
 A value-slot candidate whose value is still a blank gets the value bound to
 its own slot instead (where_binding.py).
 
@@ -36,7 +40,10 @@ from brutal_sql.runtime.operator import (
     require_operator_input,
 )
 from brutal_sql.runtime.operators.select_items import OutputItem, output_items
-from brutal_sql.runtime.operators.sql_clauses import left_joined_tables
+from brutal_sql.runtime.operators.sql_clauses import (
+    left_joined_tables,
+    selects_a_window,
+)
 from brutal_sql.runtime.operators.where_binding import bind_open_slot, has_open_slot
 from brutal_sql.runtime.operators.where_columns import choose_column
 from brutal_sql.runtime.operators.where_filter import build_filter, next_slot_number
@@ -83,7 +90,7 @@ class WhereOperator(Operator):
         """Return the rewrite for the candidate, or None if it does not apply."""
         require_operator_input(candidate, parameters)
         value, question = read_parameters(parameters)
-        if value is None:
+        if value is None or selects_a_window(candidate.sql_template):
             return None
         if has_open_slot(candidate):
             return bind_open_slot(candidate, value, question, self._graph)
