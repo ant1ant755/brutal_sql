@@ -110,6 +110,26 @@ from brutal_sql.runtime.operators.where_columns import (
     named_elsewhere,
 )
 from brutal_sql.runtime.operators.where_filter import WhereFilter
+from brutal_sql.runtime.operators.window import (
+    WindowOperator,
+    read_window_request,
+    window_phrase,
+)
+from brutal_sql.runtime.operators.window_columns import (
+    WindowChoice,
+    WindowRequest,
+    choose_window,
+)
+from brutal_sql.runtime.operators.window_sql import (
+    WindowSpec,
+    window_slot,
+    window_value,
+    wrap_window,
+)
+from brutal_sql.runtime.operators.window_words import (
+    is_window_filter,
+    possessive_window_hint,
+)
 
 __all__ = [
     "AggFillOperator",
@@ -175,6 +195,18 @@ __all__ = [
     "ratio_phrase",
     "wants_percent",
     "WhereFilter",
+    "WindowChoice",
+    "WindowOperator",
+    "WindowRequest",
+    "WindowSpec",
+    "choose_window",
+    "is_window_filter",
+    "possessive_window_hint",
+    "read_window_request",
+    "window_phrase",
+    "window_slot",
+    "window_value",
+    "wrap_window",
     "WhereOperator",
     "add_condition",
     "bind_open_slot",
