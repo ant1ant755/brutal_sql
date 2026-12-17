@@ -15,6 +15,12 @@ from brutal_sql.runtime.operators.agg_slots import (
     agg_slot_columns,
     rename_aggregates,
 )
+from brutal_sql.runtime.operators.compare_overall import (
+    CompareOverall,
+    CompareOverallOperator,
+    CompareRequest,
+    compare_phrase,
+)
 from brutal_sql.runtime.operators.order_columns import (
     choose_sort_item,
     is_date_wording,
@@ -24,6 +30,12 @@ from brutal_sql.runtime.operators.order_limit import (
     OrderLimitOperator,
     OrderRequest,
     order_phrase,
+)
+from brutal_sql.runtime.operators.overall_value import (
+    allowed_pair,
+    comparable_node,
+    extreme_hint,
+    overall_subquery,
 )
 from brutal_sql.runtime.operators.partition_columns import (
     PartitionColumn,
@@ -65,6 +77,14 @@ from brutal_sql.runtime.operators.where_columns import (
 from brutal_sql.runtime.operators.where_filter import WhereFilter
 
 __all__ = [
+    "CompareOverall",
+    "CompareOverallOperator",
+    "CompareRequest",
+    "allowed_pair",
+    "comparable_node",
+    "compare_phrase",
+    "extreme_hint",
+    "overall_subquery",
     "AggFillOperator",
     "AggFillVersion",
     "AggHintWord",
