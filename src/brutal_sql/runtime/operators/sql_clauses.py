@@ -42,6 +42,7 @@ BIGINT_MAX = 2**63 - 1
 SET_OPERATIONS = ("UNION", "INTERSECT", "EXCEPT")
 LEFT_JOIN = "LEFT JOIN "
 ALIAS = re.compile(r' AS "((?:[^"]|"")+)"')
+JOIN_LINE = re.compile(r"(?:[A-Z]+ )*JOIN ")
 
 
 def is_plain_select(sql: str) -> bool:
@@ -73,6 +74,23 @@ def left_joined_tables(sql: str) -> set[str]:
         alias.replace('""', '"')
         for line in sql.split("\n")
         if line.startswith(LEFT_JOIN)
+        for alias in ALIAS.findall(_without_subqueries(line))
+    }
+
+
+def joined_tables(sql: str) -> set[str]:
+    """Return the aliases of the outer FROM and JOIN lines of sql.
+
+    Aliases inside a (SELECT ...) subquery are local to it and left out;
+    a WHERE EXISTS line adds no rows and is not read. Raises OperatorError
+    if sql is not a string.
+    """
+    if not isinstance(sql, str):
+        raise OperatorError(f"sql must be a string, got {type(sql).__name__}")
+    return {
+        alias.replace('""', '"')
+        for line in sql.split("\n")
+        if line.startswith("FROM ") or JOIN_LINE.match(line)
         for alias in ALIAS.findall(_without_subqueries(line))
     }
 
