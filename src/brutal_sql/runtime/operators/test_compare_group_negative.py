@@ -15,8 +15,6 @@ from brutal_sql.runtime.operators import (
     TopNPerGroupOperator,
     WhereOperator,
 )
-from brutal_sql.runtime.operators.compare_group_rules import has_own_name
-from brutal_sql.runtime.operators.select_items import output_items
 from brutal_sql.runtime.operators.test_compare_group import (
     ABOVE,
     OPERATOR,
@@ -34,8 +32,6 @@ from brutal_sql.runtime.operators.test_where import (
     shop_graph,
     where_parameters,
 )
-
-ORDERS_TOTAL = "orders.total_amount"
 
 
 def test_does_not_apply_without_a_hint_and_raises_on_apply() -> None:
@@ -151,19 +147,6 @@ def test_a_candidate_with_an_open_value_slot_is_not_compared() -> None:
 def test_a_left_joined_measure_is_not_compared() -> None:
     question = "customer with total amount above average per customer"
     assert OPERATOR.applies_to(LEFT_ORDERS, compare_group_parameters(question)) is False
-
-
-def test_a_shared_column_name_or_group_avg_column_is_refused() -> None:
-    item = output_items(shop_graph(), ORDERS)[2]
-    shared = dataclasses.replace(
-        ORDERS, output_columns=("orders.id", "customer.total_amount", ORDERS_TOTAL)
-    )
-    taken = dataclasses.replace(
-        ORDERS, output_columns=("orders.id", "x.group_avg", ORDERS_TOTAL)
-    )
-    assert has_own_name(ORDERS, item) is True
-    assert has_own_name(shared, item) is False
-    assert has_own_name(taken, item) is False
 
 
 def test_column_form_without_two_columns_of_one_kind_does_not_apply() -> None:

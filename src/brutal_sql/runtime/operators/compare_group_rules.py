@@ -82,16 +82,16 @@ def choose_group_average(
         request.column,
         request.question,
     )
-    item = choose_measure(graph, group_measures(graph, candidate), compare)
+    item = choose_measure(graph, _group_measures(graph, candidate), compare)
     partition = choose_partition(graph, candidate, request.partition)
     if item is None or partition is None:
         return None
-    if not fits_group_average(graph, candidate, item, partition):
+    if not _fits_group_average(graph, candidate, item, partition):
         return None
     return GroupAverage(item, partition, request.comparison)
 
 
-def group_measures(graph: Graph, candidate: Candidate) -> list[OutputItem]:
+def _group_measures(graph: Graph, candidate: Candidate) -> list[OutputItem]:
     """Return the plain measures of physical tables a filter may use."""
     return [
         item
@@ -100,7 +100,7 @@ def group_measures(graph: Graph, candidate: Candidate) -> list[OutputItem]:
     ]
 
 
-def fits_group_average(
+def _fits_group_average(
     graph: Graph, candidate: Candidate, item: OutputItem, partition: PartitionColumn
 ) -> bool:
     """Return True if the window over the candidate gives item's group average."""

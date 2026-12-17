@@ -9,23 +9,24 @@ is numeric, a date is a date or timestamp), so the role stands for the type:
 only a measure with a measure, or a date with a date, is compared. Keys,
 categories, text and aggregates never are.
 
-The two columns must be the same column of the data:
+Both columns read a physical table (a mirror reads the table it copies; a
+derived node's summary column never qualifies), and they lie:
 
-* the same physical column through two aliases of one table, e.g. a
-  self-referencing table and its mirror (managers.salary reads
-  employee.salary); or
-* columns with the same readable name in two tables the question names.
-
-A column that is merely of the same role ("total amount greater than unit
-price") is not compared: the role alone cannot tell they share a unit.
+* across two aliases of one physical table, e.g. a self-referencing table
+  and its mirror (employee.salary against managers.salary, or managers.bonus);
+  or
+* across two tables the question names ("orders with total amount greater
+  than products unit price").
 
 The question decides the sides: the right side's table and column are named
 after the comparison words, the left side's column before them (and, for
-two different tables, its table too). Only an unambiguous pair is chosen.
+two different physical tables, its table too). Among several such pairs,
+the columns named nearest the comparison words win; a tie chooses nothing.
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import product
 
 from brutal_sql.graph import ColumnRole, Graph, TableColumn
 from brutal_sql.runtime.hints import MatchedWords
@@ -53,41 +54,56 @@ class ColumnPair:
 def choose_column_pair(
     graph: Graph, items: Sequence[OutputItem], words: MatchedWords, question: object
 ) -> ColumnPair | None:
-    """Return the one pair of items the question compares, or None.
+    """Return the pair of items the question compares, or None.
 
     words are the comparison words; question is the text they came from.
-    None when the question is not a string, or no pair or several fit.
+    When several pairs fit, the one whose columns are named nearest the
+    words wins. None when the question is not a string, no pair fits, or
+    two pairs are named equally near.
     """
     if not isinstance(question, str):
         return None
     before, after = question[: words.start], question[words.end :]
-    pairs = [
-        ColumnPair(left, right, readable_name(right.column.table))
-        for left in items
-        for right in items
-        if is_named_pair(graph, left, right, before, after)
-    ]
-    return pairs[0] if len(pairs) == 1 else None
+    ranked = sorted(
+        (_gaps(left, right, before, after), index, left, right)
+        for index, (left, right) in enumerate(product(items, items))
+        if _is_named_pair(graph, left, right, before, after)
+    )
+    if not ranked or (len(ranked) > 1 and ranked[0][0] == ranked[1][0]):
+        return None
+    _, _, left, right = ranked[0]
+    return ColumnPair(left, right, readable_name(right.column.table))
 
 
-def is_named_pair(
+def _gaps(
+    left: OutputItem, right: OutputItem, before: str, after: str
+) -> tuple[int, int]:
+    """Return how far left's last mention ends before the comparison words and
+    right's first mention starts after them, in characters."""
+    left_end = max(end for _, end in mention_spans(before, mention_names(left)))
+    right_start = min(start for start, _ in mention_spans(after, mention_names(right)))
+    return len(before) - left_end, right_start
+
+
+def _is_named_pair(
     graph: Graph, left: OutputItem, right: OutputItem, before: str, after: str
 ) -> bool:
-    """Return True if left and right are one column the question compares."""
+    """Return True if the question compares left (before) with right (after)."""
     if not comparable_roles(left, right) or left.column.table == right.column.table:
         return False
-    if not names(after, table_names(right.column.table)):
+    if not _names(after, table_names(right.column.table)):
         return False
-    if not (names(before, mention_names(left)) and names(after, mention_names(right))):
+    if not _names(before, mention_names(left)):
         return False
-    same = physical_column(graph, left)
-    if same is not None and same == physical_column(graph, right):
+    if not _names(after, mention_names(right)):
+        return False
+    left_column = physical_column(graph, left)
+    right_column = physical_column(graph, right)
+    if left_column is None or right_column is None:
+        return False
+    if left_column.table == right_column.table:
         return True
-    return (
-        left.words == right.words
-        and physical_column(graph, right) is not None
-        and names(before, table_names(left.column.table))
-    )
+    return _names(before, table_names(left.column.table))
 
 
 def comparable_roles(left: OutputItem, right: OutputItem) -> bool:
@@ -125,6 +141,6 @@ def table_names(table: str) -> tuple[str, ...]:
     return tuple(sorted({readable_name(table).lower(), one, f"{one}s"}))
 
 
-def names(text: str, words: Sequence[str]) -> bool:
+def _names(text: str, words: Sequence[str]) -> bool:
     """Return True if text names any of words as whole words."""
     return bool(mention_spans(text, list(words)))

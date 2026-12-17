@@ -110,8 +110,8 @@ class CompareGroupOperator(Operator):
                 f"{candidate.candidate_id!r}"
             )
         if isinstance(chosen, ColumnComparison):
-            return column_rewrite(candidate, chosen)
-        return group_rewrite(candidate, chosen)
+            return _column_rewrite(candidate, chosen)
+        return _group_rewrite(candidate, chosen)
 
     def choose(
         self, candidate: Candidate, parameters: OperatorParameters
@@ -129,7 +129,7 @@ class CompareGroupOperator(Operator):
         return None if pair is None else ColumnComparison(pair, request.comparison)
 
 
-def group_rewrite(candidate: Candidate, chosen: GroupAverage) -> Rewrite:
+def _group_rewrite(candidate: Candidate, chosen: GroupAverage) -> Rewrite:
     """Return form 1's rewrite: the candidate wrapped with its group average."""
     measure = (chosen.item.expression, chosen.item.column.column)
     sql = average_within_groups(
@@ -149,7 +149,7 @@ def group_rewrite(candidate: Candidate, chosen: GroupAverage) -> Rewrite:
     )
 
 
-def column_rewrite(candidate: Candidate, chosen: ColumnComparison) -> Rewrite:
+def _column_rewrite(candidate: Candidate, chosen: ColumnComparison) -> Rewrite:
     """Return form 2's rewrite: one WHERE line comparing the two columns."""
     pair = chosen.pair
     condition = f"{pair.left.expression} {chosen.comparison} {pair.right.expression}"
@@ -178,10 +178,10 @@ def read_group_compare_request(
         raise OperatorError(f"'hint' must be a {COMPARE_GROUP!r} Hint")
     if question is not None and not isinstance(question, str):
         return None
-    return checked_request(hint, question)
+    return _checked_request(hint, question)
 
 
-def checked_request(hint: Hint, question: str | None) -> GroupCompareRequest | None:
+def _checked_request(hint: Hint, question: str | None) -> GroupCompareRequest | None:
     """Return the request of hint if its parameters are allowed, else None.
 
     Form 2 (no function) takes a comparison of COLUMN_COMPARISONS and no

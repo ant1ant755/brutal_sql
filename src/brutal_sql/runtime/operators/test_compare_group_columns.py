@@ -161,10 +161,14 @@ def test_columns_of_different_types_are_never_compared() -> None:
         assert OPERATOR.applies_to(candidate, parameters) is False, words
 
 
-def test_two_measures_of_different_columns_are_not_compared() -> None:
+def test_two_measures_of_one_role_across_aliases_are_compared() -> None:
     mixed = staff_candidate("employee.salary", "managers.bonus")
     question = "employee with salary greater than managers bonus"
-    assert OPERATOR.applies_to(mixed, column_parameters(question)) is False
+    compared = OPERATOR.apply(mixed, column_parameters(question))
+    assert compared.sql_template.endswith(
+        'WHERE "employee"."salary" > "managers"."bonus"'
+    )
+    assert compared.sentence.endswith("with salary greater than managers bonus.")
 
 
 @pytest.mark.parametrize(
