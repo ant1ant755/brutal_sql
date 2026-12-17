@@ -24,8 +24,10 @@ otherwise the result is a fraction. ratio_forms.py says when each form fits.
 It works on an aggregation candidate only (an operator cannot turn rows into
 an aggregation), with no open {aggN} or {valueN} slot (AGG fill runs first),
 no outer WHERE or HAVING (the whole would be narrowed), and no ORDER BY or
-FETCH. Nothing stacks after it: the ratio column is not a COUNT or AGG
-column another operator can read.
+FETCH. The ratio column is not a COUNT or AGG column, so no operator
+sorts or filters by it. A WHERE could still filter a share's group column
+afterwards, which would shrink the OVER () total and make every share 1:
+the pipeline must run WHERE before ratio, never after it.
 
 No value is bound, and no question text reaches the SQL. applies_to never
 raises on what the question gave; a candidate that is not a Candidate,
