@@ -230,7 +230,7 @@ def test_a_sum_whose_join_repeats_rows_gets_no_share() -> None:
         output_columns=COUNT_BY_COUNTRY.output_columns,
     )
     question = ratio_parameters("share of orders by country")
-    assert OPERATOR.applies_to(counted, question), "a distinct count is not repeated"
+    assert not OPERATOR.applies_to(counted, question), "any LEFT JOIN is refused"
 
 
 def test_a_group_reached_to_many_gets_no_share() -> None:

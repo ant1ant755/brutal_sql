@@ -68,7 +68,9 @@ def selects_a_window(sql: str) -> bool:
 
     A window is computed over the rows left after WHERE and HAVING, so a
     filter added after it changes its value (a ratio's share over all
-    groups, M5.11). Quoted names are skipped. Raises OperatorError if sql
+    groups, M5.11). Quoted names are skipped. Only the first line is read:
+    every template writes its whole outer SELECT list on its first line
+    (output_items relies on the same rule). Raises OperatorError if sql
     is not a string.
     """
     if not isinstance(sql, str):

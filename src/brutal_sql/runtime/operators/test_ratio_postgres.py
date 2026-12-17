@@ -159,12 +159,17 @@ def test_percentage_of_total_amount_by_country_sums_to_100(
 def test_share_of_orders_by_country_counts_every_order_once(
     graph: Graph, candidates: list[Candidate], connection: Connection
 ) -> None:
-    question = "share of orders by country"
-    base = find(candidates, LEFT_COUNTRY, ("customer.country", "count_orders"))
-    ratio = RatioOperator(graph).apply(base, ratio_parameters(question))
+    question, columns = "share of orders by country", (
+        "customer.country",
+        "count_orders",
+    )
+    operator, parameters = RatioOperator(graph), ratio_parameters(question)
+    left = find(candidates, LEFT_COUNTRY, columns)
+    assert not operator.applies_to(left, parameters), "orders on the nullable side"
+    ratio = operator.apply(find(candidates, INNER_COUNTRY, columns), parameters)
     shares = dict(rows_of(connection, ratio))
     assert float(shares["UK"]) == pytest.approx(2 / 3)
-    assert float(shares["DE"]) == pytest.approx(1 / 3) and shares["FR"] == 0
+    assert float(shares["DE"]) == pytest.approx(1 / 3)
     assert float(sum(shares.values())) == pytest.approx(1.0)
 
 

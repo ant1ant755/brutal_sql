@@ -27,11 +27,10 @@ group right after "by", "per", "across", "each", "for each", "for every"
 or "in each"; nothing is guessed.
 A question that names another table ("percentage of
 orders with a complaint by customer") asks for a part of a whole, so it
-gets no share. AVG, MIN and MAX have no share. The groups must split the rows
-the aggregate reads: the candidate keeps every row of the aggregate's table
-(compare_columns.keeps_every_row), the group column's table is reached
-from it to-one, and for a SUM every joined table is, so no measure row is
-added twice.
+gets no share. AVG, MIN and MAX have no share. The groups must split the
+measure rows exactly once (ratio_joins.py): every table is reached from the
+measure table by inner joins along NOT NULL foreign keys, each to-one; no
+LEFT JOIN, no mirror or derived subquery. Anything else is refused.
 """
 
 import re
@@ -41,11 +40,8 @@ from brutal_sql.candidates import Candidate
 from brutal_sql.graph import Graph
 from brutal_sql.runtime.hints import Hint
 from brutal_sql.runtime.operators.compare_columns import keeps_every_row
-from brutal_sql.runtime.operators.group_sizes import (
-    group_by_items,
-    is_primary_key,
-    reached_to_one,
-)
+from brutal_sql.runtime.operators.group_sizes import group_by_items, is_primary_key
+from brutal_sql.runtime.operators.ratio_joins import splits_measure_rows
 from brutal_sql.runtime.operators.ratio_words import (
     graph_names,
     group_names,
@@ -190,15 +186,13 @@ def is_shareable(item: OutputItem) -> bool:
 def splits_rows(
     graph: Graph, candidate: Candidate, measure: OutputItem, group: OutputItem
 ) -> bool:
-    """Return True if the groups split the rows the aggregate reads.
-
-    Every row of the aggregate's table is kept, its group column's table is
-    reached to-one from it, and for a SUM so is every joined table.
-    """
+    """Return True if each row of the aggregate's table is in the candidate
+    once and in exactly one group (ratio_joins.splits_measure_rows): only
+    inner joins along NOT NULL foreign keys, each to-one away from it."""
+    sql = candidate.sql_template
     table = measure.column.table
-    if not keeps_every_row(graph, candidate, table):
+    if table in left_joined_tables(sql) or group.column.table not in (
+        joined_tables(sql)
+    ):
         return False
-    tables = joined_tables(candidate.sql_template)
-    is_count = measure.name.startswith(COUNT_PREFIX)
-    needed = {group.column.table} if is_count else tables
-    return needed <= reached_to_one(graph, table, tables)
+    return splits_measure_rows(graph, sql, table)
