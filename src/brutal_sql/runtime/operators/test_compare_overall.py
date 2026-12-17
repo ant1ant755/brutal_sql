@@ -75,7 +75,7 @@ def test_the_highest_compares_with_the_overall_maximum() -> None:
 
 
 def test_the_lowest_compares_with_the_overall_minimum() -> None:
-    hint = make_hint(function="MIN")
+    hint = make_hint(function="MIN", column="orders.total_amount")
     compared = OPERATOR.apply(ORDERS, {"hint": hint})
     assert "= (SELECT MIN(" in compared.sql_template
     assert compared.sentence.endswith("with the lowest total amount.")

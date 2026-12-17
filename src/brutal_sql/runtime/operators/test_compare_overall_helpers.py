@@ -9,6 +9,7 @@ from brutal_sql.runtime.operators.compare_overall import (
     choose_measure,
     compare_phrase,
     is_plain_measure,
+    is_unnamed_average,
     named_nearer,
     other_measure_names,
     read_compare_request,
@@ -89,3 +90,12 @@ def test_named_nearer_and_other_measure_names() -> None:
 def test_compare_phrase(comparison: str, function: str, phrase: str) -> None:
     item = items_of(ORDERS)["orders.total_amount"]
     assert compare_phrase(CompareOverall(item, comparison, function)) == phrase
+
+
+def test_is_unnamed_average() -> None:
+    average = read_compare_request(compare_parameters("orders above average"))
+    assert is_unnamed_average(GRAPH, average)
+    count = read_compare_request(compare_parameters("above average number of orders"))
+    assert not is_unnamed_average(GRAPH, count)
+    highest = read_compare_request({"hint": make_hint(function="MAX")})
+    assert not is_unnamed_average(GRAPH, highest)

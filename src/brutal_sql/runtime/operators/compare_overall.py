@@ -62,6 +62,7 @@ from brutal_sql.runtime.operators.where_binding import has_open_slot
 from brutal_sql.runtime.operators.where_columns import (
     FAR,
     mention_names,
+    mention_spans,
     nearest_mention,
 )
 from brutal_sql.sentences.roles import readable_name
@@ -203,7 +204,9 @@ def choose_measure(
     """Return the measure to compare, or None if none fits.
 
     The hint's column if given; else the measure named nearest the hint;
-    else the only measure. None when another graph measure is named nearer.
+    else, for an average only, the only measure, unless the question speaks
+    of a count ("number of orders"). None when another graph measure is
+    named nearer. The highest or lowest of an unnamed measure is no guess.
     """
     if request.column is not None:
         return next((item for item in measures if item.name == request.column), None)
@@ -212,11 +215,19 @@ def choose_measure(
     distance = FAR
     if best is not None:
         distance = nearest_mention(question, mention_names(best), words_span(words))
-    elif len(measures) == 1:
+    elif len(measures) == 1 and is_unnamed_average(graph, request):
         best = measures[0]
     if best is None or named_nearer(graph, measures, words, question, distance):
         return None
     return best
+
+
+def is_unnamed_average(graph: Graph, request: CompareRequest) -> bool:
+    """Return True for an average whose question names no count of a table."""
+    if request.function != AVERAGE:
+        return False
+    counts = [f"number of {readable_name(node.name)}" for node in graph.nodes]
+    return not mention_spans(request.question or "", counts)
 
 
 def named_nearer(

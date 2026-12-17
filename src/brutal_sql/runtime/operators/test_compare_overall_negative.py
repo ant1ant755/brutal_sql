@@ -6,9 +6,14 @@ import pytest
 
 from brutal_sql.candidates import Candidate
 from brutal_sql.graph import TableColumn, ValueSlot
+from brutal_sql.runtime import read_hints
 from brutal_sql.runtime.hints import Hint
 from brutal_sql.runtime.operator import OperatorError
-from brutal_sql.runtime.operators import CompareOverallOperator, TopNPerGroupOperator
+from brutal_sql.runtime.operators import (
+    CompareOverallOperator,
+    TopNPerGroupOperator,
+    extreme_hint,
+)
 from brutal_sql.runtime.operators.test_compare_overall import (
     OPERATOR,
     ORDERS,
@@ -174,3 +179,16 @@ def test_a_date_column_is_never_compared() -> None:
     hint = make_hint(comparison=">", column="orders.ordered_at")
     assert OPERATOR.applies_to(dates, {"hint": hint}) is False
     assert OPERATOR.applies_to(dates, compare_parameters(ABOVE)) is False
+
+
+def test_the_highest_of_an_unnamed_measure_is_not_a_guess() -> None:
+    question = "customer with the most orders"
+    order = next(h for h in read_hints(question) if h.operator == "order_limit")
+    parameters = {"hint": extreme_hint(order), "question": question}
+    assert OPERATOR.applies_to(ORDERS, parameters) is False
+    assert OPERATOR.applies_to(ORDERS, {"hint": make_hint(function="MAX")}) is False
+
+
+def test_an_average_count_does_not_fall_back_to_the_only_measure() -> None:
+    question = "customers with above average number of orders"
+    assert OPERATOR.applies_to(ORDERS, compare_parameters(question)) is False
