@@ -20,10 +20,24 @@ from brutal_sql.runtime.operators.compare_columns import (
     choose_measure,
     keeps_every_row,
 )
+from brutal_sql.runtime.operators.compare_group import (
+    ColumnComparison,
+    CompareGroupOperator,
+)
+from brutal_sql.runtime.operators.compare_group_rules import (
+    GroupAverage,
+    GroupCompareRequest,
+)
 from brutal_sql.runtime.operators.compare_overall import (
     CompareOverall,
     CompareOverallOperator,
     compare_phrase,
+)
+from brutal_sql.runtime.operators.group_columns import ColumnPair, choose_column_pair
+from brutal_sql.runtime.operators.group_value import (
+    average_within_groups,
+    column_hint,
+    possessive_group_hint,
 )
 from brutal_sql.runtime.operators.order_columns import (
     choose_sort_item,
@@ -93,6 +107,15 @@ __all__ = [
     "agg_slot_columns",
     "choose_functions",
     "rename_aggregates",
+    "ColumnComparison",
+    "ColumnPair",
+    "CompareGroupOperator",
+    "GroupAverage",
+    "GroupCompareRequest",
+    "average_within_groups",
+    "choose_column_pair",
+    "column_hint",
+    "possessive_group_hint",
     "CompareOverall",
     "CompareOverallOperator",
     "CompareRequest",
