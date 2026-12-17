@@ -64,6 +64,23 @@ from brutal_sql.runtime.operators.ranking_sql import (
     rank_slot,
     rank_within_groups,
 )
+from brutal_sql.runtime.operators.ratio import (
+    Ratio,
+    RatioOperator,
+    RatioRequest,
+    ratio_phrase,
+)
+from brutal_sql.runtime.operators.ratio_forms import (
+    PartOfWhole,
+    ShareOfTotal,
+    choose_part_of_whole,
+    choose_share,
+)
+from brutal_sql.runtime.operators.ratio_sql import (
+    percent_hint,
+    ratio_expression,
+    wants_percent,
+)
 from brutal_sql.runtime.operators.select_items import (
     OutputItem,
     output_items,
@@ -146,6 +163,17 @@ __all__ = [
     "overall_subquery",
     "require_direction",
     "require_row_count",
+    "PartOfWhole",
+    "Ratio",
+    "RatioOperator",
+    "RatioRequest",
+    "ShareOfTotal",
+    "choose_part_of_whole",
+    "choose_share",
+    "percent_hint",
+    "ratio_expression",
+    "ratio_phrase",
+    "wants_percent",
     "WhereFilter",
     "WhereOperator",
     "add_condition",
