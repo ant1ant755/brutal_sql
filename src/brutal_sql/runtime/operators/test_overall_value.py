@@ -1,5 +1,6 @@
 """Tests for the overall value and its allowlists (ANT-100)."""
 
+import copy
 from types import MappingProxyType
 
 import pytest
@@ -25,21 +26,21 @@ from brutal_sql.runtime.operators import (
 from brutal_sql.runtime.operators.select_items import OutputItem
 from brutal_sql.runtime.operators.test_where import shop_graph
 
-SALARY = ColumnRole.MEASURE
+MEASURE = ColumnRole.MEASURE
 
 
 def item(table: str, column: str) -> OutputItem:
     """Return a plain measure output item of table.column."""
     expression = f'"{table}"."{column}"'
     return OutputItem(
-        f"{table}.{column}", expression, TableColumn(table, column), SALARY, column
+        f"{table}.{column}", expression, TableColumn(table, column), MEASURE, column
     )
 
 
 def staff_graph() -> Graph:
     """Return employee (with a salary) and its mirror managers."""
     columns = [EntityAttribute("id", "id", ColumnRole.KEY)]
-    salary = EntityAttribute("salary", "salary", SALARY)
+    salary = EntityAttribute("salary", "salary", MEASURE)
     employee = EntityNode("employee", [*columns, salary, EntityAttribute("m", "m")])
     source = MirrorSource("employee", "m", "id", (("id", "id"), ("salary", "salary")))
     managers = EntityNode("managers", [*columns, salary], mirror_of=source)
@@ -93,7 +94,7 @@ def test_mirror_node_has_no_table_of_its_own() -> None:
 
 
 def test_derived_node_has_no_table_of_its_own() -> None:
-    graph = shop_graph()
+    graph = copy.deepcopy(shop_graph())
     graph.add_foreign_key("orders", "customer_id", "customer", "id", "a", "b")
     derived = build_derived_node(
         graph, "orders", "customer_id", max_aggs=2, agg_columns=("total_amount",)

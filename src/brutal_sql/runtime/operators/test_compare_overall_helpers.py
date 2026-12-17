@@ -3,15 +3,17 @@
 import pytest
 
 from brutal_sql.runtime.operator import OperatorError
+from brutal_sql.runtime.operators.compare_columns import (
+    choose_measure,
+    fallback_fits,
+    named_nearer,
+    other_measure_names,
+)
 from brutal_sql.runtime.operators.compare_overall import (
     CompareOverall,
     can_compare,
-    choose_measure,
     compare_phrase,
     is_plain_measure,
-    is_unnamed_average,
-    named_nearer,
-    other_measure_names,
     read_compare_request,
 )
 from brutal_sql.runtime.operators.select_items import output_items
@@ -92,10 +94,25 @@ def test_compare_phrase(comparison: str, function: str, phrase: str) -> None:
     assert compare_phrase(CompareOverall(item, comparison, function)) == phrase
 
 
-def test_is_unnamed_average() -> None:
-    average = read_compare_request(compare_parameters("orders above average"))
-    assert is_unnamed_average(GRAPH, average)
-    count = read_compare_request(compare_parameters("above average number of orders"))
-    assert not is_unnamed_average(GRAPH, count)
-    highest = read_compare_request({"hint": make_hint(function="MAX")})
-    assert not is_unnamed_average(GRAPH, highest)
+def test_fallback_fits_needs_the_table_or_a_word_of_the_measure() -> None:
+    total = items_of(ORDERS)["orders.total_amount"]
+    for question in ("orders above the average amount", "above average total"):
+        request = read_compare_request(compare_parameters(question))
+        assert fallback_fits(GRAPH, total, request), question
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["customers above average", "above average number of orders"],
+)
+def test_fallback_does_not_fit_unrelated_or_count_questions(question: str) -> None:
+    total = items_of(ORDERS)["orders.total_amount"]
+    request = read_compare_request(compare_parameters(question))
+    assert not fallback_fits(GRAPH, total, request)
+
+
+def test_fallback_never_fits_the_highest() -> None:
+    total = items_of(ORDERS)["orders.total_amount"]
+    hint = make_hint(function="MAX")
+    request = read_compare_request({"hint": hint, "question": "orders amount"})
+    assert not fallback_fits(GRAPH, total, request)

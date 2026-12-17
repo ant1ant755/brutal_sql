@@ -5,6 +5,10 @@ have total amounts 7.00 (10), 7.50 (11) and 0.00 (12), so the average is
 about 4.83: orders 10 and 11 are above it and order 12 below. Order 10 has
 two items, so an average over orders joined to their items would be about
 7.17 and keep order 11 only.
+
+The PR #101 review cases: order 12 (the lowest) has no items, so an inner
+join to order_items drops it; a filter "total amount less than 7.2" drops
+order 11 (the highest).
 """
 
 from collections.abc import Iterator
@@ -17,11 +21,18 @@ from brutal_sql.db.connection_settings import ConnectionSettings
 from brutal_sql.flow.test_golden_count_postgres import annotated_shop
 from brutal_sql.graph import Graph
 from brutal_sql.runtime import read_hints
-from brutal_sql.runtime.operators import CompareOverallOperator, extreme_hint
+from brutal_sql.runtime.operators import (
+    CompareOverallOperator,
+    OrderLimitOperator,
+    WhereOperator,
+    extreme_hint,
+)
 from brutal_sql.runtime.operators.compare_overall import is_plain_measure
 from brutal_sql.runtime.operators.select_items import output_items
 from brutal_sql.runtime.operators.test_compare_overall import compare_parameters
+from brutal_sql.runtime.operators.test_order_limit import order_parameters
 from brutal_sql.runtime.operators.test_order_limit_postgres import find
+from brutal_sql.runtime.operators.test_where import where_parameters
 
 pytestmark = pytest.mark.postgres
 
@@ -126,3 +137,74 @@ def test_applies_only_to_plain_candidates_showing_a_measure(
     assert not any(c.is_aggregation for c in applied)
     without = [c for c in candidates if not shows_a_measure(graph, c)]
     assert without and not any(operator.applies_to(c, parameters) for c in without)
+
+
+ABOVE = "orders above the average amount"
+FILTERED_HIGHEST = (
+    "orders with total amount less than 7.2 with the highest total amount"
+)
+
+
+def extreme_parameters(question: str) -> dict[str, object]:
+    """Return the MAX / MIN compare_overall parameters of the question."""
+    order = next(h for h in read_hints(question) if h.operator == "order_limit")
+    return {"hint": extreme_hint(order), "question": question}
+
+
+def rows_of(connection: Connection, candidate: Candidate, values: dict) -> list:
+    """Fill the candidate with values and return its rows."""
+    filled = fill_candidate(candidate, values=values)
+    return connection.exec_driver_sql(filled.sql, filled.parameters).fetchall()
+
+
+def test_average_amount_compares_total_amount_only(
+    graph: Graph, candidates: list[Candidate]
+) -> None:
+    operator = CompareOverallOperator(graph)
+    parameters = compare_parameters(ABOVE)
+    compared = [
+        operator.apply(c, parameters).sql_template.rsplit("\n", 1)[-1]
+        for c in candidates
+        if operator.applies_to(c, parameters)
+    ]
+    assert compared, "no candidate compared total_amount"
+    assert all('"orders"."total_amount" > (SELECT AVG(' in sql for sql in compared)
+    assert not any("quantity" in sql or "price" in sql for sql in compared)
+
+
+def test_average_amount_does_not_reach_quantity_or_unit_price(
+    graph: Graph, candidates: list[Candidate]
+) -> None:
+    operator = CompareOverallOperator(graph)
+    parameters = compare_parameters(ABOVE)
+    for tree_key in ("order_items[]", "products[]"):
+        plain = [c for c in candidates if c.tree_key == tree_key]
+        assert plain and not any(operator.applies_to(c, parameters) for c in plain)
+    joined = find(candidates, ITEM_ORDERS, ITEM_COLUMNS + ORDER_COLUMNS)
+    assert operator.applies_to(joined, parameters)
+
+
+def test_the_lowest_does_not_apply_where_the_join_drops_the_lowest_row(
+    graph: Graph, candidates: list[Candidate], connection: Connection
+) -> None:
+    operator = CompareOverallOperator(graph)
+    parameters = extreme_parameters("the order with the lowest total amount")
+    joined = find(candidates, ITEM_ORDERS, ITEM_COLUMNS + ORDER_COLUMNS)
+    assert not operator.applies_to(joined, parameters)
+    orders = find(candidates, "orders[]", ORDER_COLUMNS)
+    rows = rows_of(connection, operator.apply(orders, parameters), {})
+    assert [row[0] for row in rows] == [12]
+
+
+def test_the_highest_does_not_apply_after_a_filter(
+    graph: Graph, candidates: list[Candidate], connection: Connection
+) -> None:
+    orders = find(candidates, "orders[]", ORDER_COLUMNS)
+    where = where_parameters(FILTERED_HIGHEST, graph)
+    filtered, values = WhereOperator(graph).apply_with_values(orders, where)
+    operator = CompareOverallOperator(graph)
+    assert not operator.applies_to(filtered, extreme_parameters(FILTERED_HIGHEST))
+    ordered = OrderLimitOperator(graph).apply(
+        filtered, order_parameters(FILTERED_HIGHEST)
+    )
+    assert [row[0] for row in rows_of(connection, ordered, values)] == [10]

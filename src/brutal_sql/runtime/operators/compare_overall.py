@@ -15,11 +15,12 @@ overall_value.extreme_hint for "the highest / lowest"), and optionally
   (">" or "<" with AVG, "=" with MAX or MIN). A missing function is AVG;
 * column (optional): the output column to compare, e.g. "orders.total_amount".
 
-The column must be a plain measure in the candidate's output: the one the
-question names nearest the hint, or the only measure there when the
-question names none of them ("average amount" for total_amount). It does
-not apply when the question names another measure of the graph nearer the
-hint, or when several measures are unnamed.
+The column must be a plain measure in the candidate's output, chosen by
+compare_columns.choose_measure. AVG is over the whole table, whatever the
+candidate filters or joins. MAX and MIN are over the whole table too, so
+they apply only when the candidate keeps every row of that table
+(compare_columns.keeps_every_row); elsewhere ORDER BY / LIMIT answers "the
+highest".
 
 It applies only to a plain, non-aggregation SELECT with no open value slot.
 A column on the nullable side of a LEFT JOIN is not compared: that would
@@ -33,12 +34,11 @@ not a mapping, or a "hint" that is not a compare_overall Hint raise
 OperatorError.
 """
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 
 from brutal_sql.candidates import Candidate
-from brutal_sql.graph import ColumnRole, Graph, TableColumn
-from brutal_sql.runtime.hints import Hint, MatchedWords
+from brutal_sql.graph import ColumnRole, Graph
+from brutal_sql.runtime.hints import Hint
 from brutal_sql.runtime.operator import (
     Operator,
     OperatorError,
@@ -46,7 +46,11 @@ from brutal_sql.runtime.operator import (
     Rewrite,
     require_operator_input,
 )
-from brutal_sql.runtime.operators.order_columns import nearest_item, words_span
+from brutal_sql.runtime.operators.compare_columns import (
+    CompareRequest,
+    choose_measure,
+    keeps_every_row,
+)
 from brutal_sql.runtime.operators.overall_value import (
     AVERAGE,
     COMPARE_OVERALL,
@@ -59,24 +63,6 @@ from brutal_sql.runtime.operators.select_items import OutputItem
 from brutal_sql.runtime.operators.sql_clauses import add_condition, is_plain_select
 from brutal_sql.runtime.operators.where import filterable_items
 from brutal_sql.runtime.operators.where_binding import has_open_slot
-from brutal_sql.runtime.operators.where_columns import (
-    FAR,
-    mention_names,
-    mention_spans,
-    nearest_mention,
-)
-from brutal_sql.sentences.roles import readable_name
-
-
-@dataclass(frozen=True)
-class CompareRequest:
-    """What a compare_overall hint asks for, checked against the allowlist."""
-
-    hint: Hint
-    comparison: str
-    function: str
-    column: str | None
-    question: str | None
 
 
 @dataclass(frozen=True)
@@ -146,6 +132,10 @@ class CompareOverallOperator(Operator):
         item = choose_measure(self._graph, measures, request)
         if item is None:
             return None
+        if request.function != AVERAGE and not keeps_every_row(
+            self._graph, candidate, item.column.table
+        ):
+            return None
         return CompareOverall(item, request.comparison, request.function)
 
     def condition(self, comparison: CompareOverall) -> str:
@@ -196,79 +186,6 @@ def read_compare_request(parameters: OperatorParameters) -> CompareRequest | Non
     if pair is None:
         return None
     return CompareRequest(hint, pair[0], pair[1], column, question)
-
-
-def choose_measure(
-    graph: Graph, measures: Sequence[OutputItem], request: CompareRequest
-) -> OutputItem | None:
-    """Return the measure to compare, or None if none fits.
-
-    The hint's column if given; else the measure named nearest the hint;
-    else, for an average only, the only measure, unless the question speaks
-    of a count ("number of orders"). None when another graph measure is
-    named nearer. The highest or lowest of an unnamed measure is no guess.
-    """
-    if request.column is not None:
-        return next((item for item in measures if item.name == request.column), None)
-    words, question = request.hint.words, request.question
-    best = nearest_item(measures, words, question, named_only=True)
-    distance = FAR
-    if best is not None:
-        distance = nearest_mention(question, mention_names(best), words_span(words))
-    elif len(measures) == 1 and is_unnamed_average(graph, request):
-        best = measures[0]
-    if best is None or named_nearer(graph, measures, words, question, distance):
-        return None
-    return best
-
-
-def is_unnamed_average(graph: Graph, request: CompareRequest) -> bool:
-    """Return True for an average whose question names no count of a table."""
-    if request.function != AVERAGE:
-        return False
-    counts = [f"number of {readable_name(node.name)}" for node in graph.nodes]
-    return not mention_spans(request.question or "", counts)
-
-
-def named_nearer(
-    graph: Graph,
-    measures: Sequence[OutputItem],
-    hint_words: Sequence[MatchedWords],
-    question: str | None,
-    distance: int,
-) -> bool:
-    """Return True if the question names another graph measure nearer the hint.
-
-    Measures with the same name as one of measures (a mirror's copy) do
-    not count. With distance FAR, any mention of another measure counts.
-    """
-    shown = {item.column for item in measures}
-    own = {name for item in measures for name in mention_names(item)}
-    span = words_span(hint_words)
-    distances = [
-        nearest_mention(question, names, span)
-        for names in other_measure_names(graph, shown, own)
-    ]
-    return min(distances, default=FAR) < distance
-
-
-def other_measure_names(
-    graph: Graph, shown: set[TableColumn], own: set[str]
-) -> list[tuple[str, ...]]:
-    """Return the names of each graph measure not in shown, without own names."""
-    found = []
-    for node in graph.nodes:
-        for attribute in node.attributes:
-            column = TableColumn(node.name, attribute.name)
-            if attribute.role is not ColumnRole.MEASURE or column in shown:
-                continue
-            names = {
-                readable_name(attribute.readable_name),
-                readable_name(attribute.name),
-            }
-            if names - own:
-                found.append(tuple(sorted(names - own)))
-    return found
 
 
 def compare_phrase(comparison: CompareOverall) -> str:

@@ -15,10 +15,14 @@ from brutal_sql.runtime.operators.agg_slots import (
     agg_slot_columns,
     rename_aggregates,
 )
+from brutal_sql.runtime.operators.compare_columns import (
+    CompareRequest,
+    choose_measure,
+    keeps_every_row,
+)
 from brutal_sql.runtime.operators.compare_overall import (
     CompareOverall,
     CompareOverallOperator,
-    CompareRequest,
     compare_phrase,
 )
 from brutal_sql.runtime.operators.order_columns import (
@@ -77,14 +81,6 @@ from brutal_sql.runtime.operators.where_columns import (
 from brutal_sql.runtime.operators.where_filter import WhereFilter
 
 __all__ = [
-    "CompareOverall",
-    "CompareOverallOperator",
-    "CompareRequest",
-    "allowed_pair",
-    "comparable_node",
-    "compare_phrase",
-    "extreme_hint",
-    "overall_subquery",
     "AggFillOperator",
     "AggFillVersion",
     "AggHintWord",
@@ -97,6 +93,16 @@ __all__ = [
     "agg_slot_columns",
     "choose_functions",
     "rename_aggregates",
+    "CompareOverall",
+    "CompareOverallOperator",
+    "CompareRequest",
+    "choose_measure",
+    "compare_phrase",
+    "keeps_every_row",
+    "allowed_pair",
+    "comparable_node",
+    "extreme_hint",
+    "overall_subquery",
     "OrderLimit",
     "OrderLimitOperator",
     "OrderRequest",
