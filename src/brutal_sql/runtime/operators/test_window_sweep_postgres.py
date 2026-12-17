@@ -6,7 +6,9 @@ candidates of the default caps (5 tables, 2 attributes, 2 GROUP BY columns,
 value must equal a hand-written query, row by row when the row table's key
 is in the output, else as (date, value) pairs. A refused candidate is fine;
 a wrong answer is not. Each question must apply to at least one candidate,
-and a tree of three or more tables must be checked row by row.
+its hand-written answer must hold a value that is not NULL (so an operator
+giving NULL everywhere cannot pass), and a tree of three or more tables
+must be checked row by row.
 """
 
 from collections.abc import Iterator
@@ -71,11 +73,16 @@ HAND_WRITTEN = {
         f"""SELECT i.id, o.ordered_at, SUM(i.quantity) OVER (PARTITION BY
         o.customer_id ORDER BY o.ordered_at, i.id) {ITEMS}""",
     ),
-    "complaints with time since previous complaint per customer": (
-        "complaints",
-        f"""SELECT id, created_at, EXTRACT(EPOCH FROM created_at - LAG(created_at)
-        OVER (PARTITION BY customer_id ORDER BY created_at, id)) / 86400
-        FROM {S}.complaints""",
+    "order items with change in quantity since previous order item per order": (
+        "order_items",
+        f"""SELECT i.id, o.ordered_at, i.quantity - LAG(i.quantity) OVER
+        (PARTITION BY i.order_id ORDER BY o.ordered_at, i.id) {ITEMS}""",
+    ),
+    "orders with more than 30 days since previous order": (
+        "orders",
+        f"""SELECT * FROM (SELECT id, ordered_at, EXTRACT(EPOCH FROM ordered_at
+        - LAG(ordered_at) OVER (ORDER BY ordered_at, id)) / 86400 AS v
+        FROM {S}.orders) g WHERE v > 30""",
     ),
     "complaints with time since previous complaint": (
         "complaints",
@@ -161,6 +168,7 @@ def test_every_window_at_the_default_caps_equals_the_hand_written_query(
 ) -> None:
     table, sql = HAND_WRITTEN[question]
     expected = connection.exec_driver_sql(sql).fetchall()
+    assert any(row[-1] is not None for row in expected), "no value to check"
     operator, parameters = WindowOperator(graph), window_parameters(question, graph)
     applied = [c for c in candidates if operator.applies_to(c, parameters)]
     assert applied, f"no candidate took {question!r}"

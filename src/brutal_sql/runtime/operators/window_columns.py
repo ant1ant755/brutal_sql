@@ -102,7 +102,7 @@ class WindowChoice:
         )
 
 
-def can_window(candidate: Candidate) -> bool:
+def _can_window(candidate: Candidate) -> bool:
     """Return True for a plain, unordered, window-free, non-aggregation SELECT
     with no open value slot."""
     sql = candidate.sql_template
@@ -115,29 +115,29 @@ def choose_window(
     graph: Graph, candidate: Candidate, request: WindowRequest
 ) -> WindowChoice | None:
     """Return the window for the candidate, or None if it does not apply."""
-    if not can_window(candidate):
+    if not _can_window(candidate):
         return None
-    items = usable_items(graph, candidate)
-    gap = is_date_gap(graph, request)
-    measure = None if gap else choose_window_measure(graph, items, request)
+    items = _usable_items(graph, candidate)
+    gap = _is_date_gap(graph, request)
+    measure = None if gap else _choose_window_measure(graph, items, request)
     if measure is None and not gap:
         return None
-    row_table = choose_row_table(graph, request, measure, items)
+    row_table = _choose_row_table(graph, request, measure, items)
     sql = candidate.sql_template
     if row_table is None or not rows_are_table_rows(graph, sql, row_table):
         return None
-    order = choose_order(items, request, row_table if measure is None else None)
-    keys = row_keys(graph, row_table)
+    order = _choose_order(items, request, row_table if measure is None else None)
+    keys = _row_keys(graph, row_table)
     if order is None or keys is None:
         return None
     target = order if measure is None else measure
-    partition = choose_window_partition(graph, candidate, request, (target, order))
-    if partition is False or not has_free_name(candidate, target, request.kind):
+    partition = _choose_window_partition(graph, candidate, request, (target, order))
+    if partition is False or not _has_free_name(candidate, target, request.kind):
         return None
     return WindowChoice(request.kind, target, order, partition, row_table, keys)
 
 
-def usable_items(graph: Graph, candidate: Candidate) -> list[OutputItem]:
+def _usable_items(graph: Graph, candidate: Candidate) -> list[OutputItem]:
     """Return the plain output columns of physical tables a window may read."""
     return [
         item
@@ -146,7 +146,7 @@ def usable_items(graph: Graph, candidate: Candidate) -> list[OutputItem]:
     ]
 
 
-def choose_window_measure(
+def _choose_window_measure(
     graph: Graph, items: list[OutputItem], request: WindowRequest
 ) -> OutputItem | None:
     """Return the measure the question names, or None if it names none."""
@@ -157,7 +157,7 @@ def choose_window_measure(
     return found or measure_by_one_word(graph, measures, text)
 
 
-def is_date_gap(graph: Graph, request: WindowRequest) -> bool:
+def _is_date_gap(graph: Graph, request: WindowRequest) -> bool:
     """Return True if a "previous" asks for the time between rows: it speaks
     of time, or names no graph measure ("time since previous order")."""
     if request.kind != PREVIOUS:
@@ -167,7 +167,7 @@ def is_date_gap(graph: Graph, request: WindowRequest) -> bool:
     return not names_a_measure(graph, blank_words(request.question, request.hint.words))
 
 
-def choose_row_table(
+def _choose_row_table(
     graph: Graph,
     request: WindowRequest,
     measure: OutputItem | None,
@@ -189,11 +189,11 @@ def choose_row_table(
 
 def _named_date_table(items: list[OutputItem], request: WindowRequest) -> str | None:
     """Return the table of the date the question names nearest the hint."""
-    order = choose_order(items, request, None)
+    order = _choose_order(items, request, None)
     return order.column.table if order is not None else None
 
 
-def choose_order(
+def _choose_order(
     items: list[OutputItem], request: WindowRequest, table: str | None
 ) -> OutputItem | None:
     """Return the date to order by: the one named nearest the hint, else the
@@ -209,7 +209,7 @@ def choose_order(
     return dates[0] if len(dates) == 1 else None
 
 
-def row_keys(graph: Graph, table: str) -> tuple[str, ...] | None:
+def _row_keys(graph: Graph, table: str) -> tuple[str, ...] | None:
     """Return the quoted primary key columns of table, None without one."""
     node: EntityNode | None = next((n for n in graph.nodes if n.name == table), None)
     if node is None or node.mirror_of is not None or node.derived_from is not None:
@@ -220,7 +220,7 @@ def row_keys(graph: Graph, table: str) -> tuple[str, ...] | None:
     return tuple(f"{alias}.{quote_identifier(key)}" for key in node.primary_key)
 
 
-def choose_window_partition(
+def _choose_window_partition(
     graph: Graph,
     candidate: Candidate,
     request: WindowRequest,
@@ -243,7 +243,7 @@ def choose_window_partition(
     return partition
 
 
-def has_free_name(candidate: Candidate, target: OutputItem, kind: str) -> bool:
+def _has_free_name(candidate: Candidate, target: OutputItem, kind: str) -> bool:
     """Return True if no output column already has the window column's name."""
     is_date = target.role is ColumnRole.DATE
     spec = WindowSpec(kind, "t", "t", None, ("k",), is_date)

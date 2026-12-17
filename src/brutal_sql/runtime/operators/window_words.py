@@ -13,8 +13,6 @@ columns and the graph's tables; no word of the question reaches the SQL.
   since previous order" a measure's change;
 * measure_by_one_word: "running total of order amount" names total_amount
   by "amount", a word only that graph measure has;
-* is_window_filter: a number that belongs to the window value, "more than
-  30 days since previous order" or "running total ... is more than 10";
 * possessive_window_hint: "the customer's previous order" partitions by
   customer, which read_hints does not see ("each order" is not a group).
 """
@@ -27,8 +25,7 @@ from brutal_sql.graph import ColumnRole, Graph, TableColumn
 from brutal_sql.runtime.hints import Hint, MatchedWords
 from brutal_sql.runtime.operators.partition_columns import singular
 from brutal_sql.runtime.operators.select_items import OutputItem
-from brutal_sql.runtime.operators.where_columns import mention_names, mention_spans
-from brutal_sql.runtime.value_model import COMPARISONS, Value, ValueKind
+from brutal_sql.runtime.operators.where_columns import mention_spans
 from brutal_sql.sentences.roles import readable_name
 
 WINDOW = "window"
@@ -38,7 +35,6 @@ KIND_WORDING = re.compile(
 TIME_WORDING = re.compile(
     r"(?<!\w)(days?|time|gaps?|how long|elapsed|interval)(?!\w)", re.IGNORECASE
 )
-DAYS_AFTER = re.compile(r"\s*days?(?!\w)", re.IGNORECASE)
 WORD = re.compile(r"[a-z]+")
 POSSESSIVE_RULE = "possessive_previous"
 POSSESSIVE_PREVIOUS = re.compile(
@@ -151,47 +147,6 @@ def _measures(graph: Graph) -> list[tuple[TableColumn, tuple[str, ...]]]:
         for attribute in node.attributes
         if attribute.role is ColumnRole.MEASURE
     ]
-
-
-def is_window_filter(
-    graph: Graph, question: str, value: Value, hint: Hint, target: OutputItem
-) -> bool:
-    """Return True if value filters the window value of target.
-
-    A date gap takes a number followed by "day" or "days". A measure's
-    change or running total takes a number after the window words, with no
-    other graph measure or date named between them. The value needs a
-    comparison ("more than 30 days"); a number with none is not a filter.
-    """
-    if value.kind is not ValueKind.NUMBER or value.comparison not in COMPARISONS:
-        return False
-    in_days = DAYS_AFTER.match(question, value.words.end) is not None
-    if target.role is ColumnRole.DATE:
-        return in_days
-    kind = kind_words(hint)
-    if in_days or kind is None or value.words.start < kind.end:
-        return False
-    between = question[kind.end : value.words.start]
-    return not mention_spans(between, _other_names(graph, target))
-
-
-def _other_names(graph: Graph, target: OutputItem) -> list[str]:
-    """Return the names of graph measures and dates other than target's."""
-    own = set(mention_names(target))
-    return sorted(
-        {
-            name
-            for node in graph.nodes
-            for attribute in node.attributes
-            if attribute.role in (ColumnRole.MEASURE, ColumnRole.DATE)
-            and TableColumn(node.name, attribute.name) != target.column
-            for name in (
-                readable_name(attribute.readable_name),
-                readable_name(attribute.name),
-            )
-        }
-        - own
-    )
 
 
 def possessive_window_hint(question: object) -> Hint | None:

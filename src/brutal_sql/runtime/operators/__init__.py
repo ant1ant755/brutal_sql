@@ -120,16 +120,14 @@ from brutal_sql.runtime.operators.window_columns import (
     WindowRequest,
     choose_window,
 )
+from brutal_sql.runtime.operators.window_filter import is_window_filter
 from brutal_sql.runtime.operators.window_sql import (
     WindowSpec,
     window_slot,
     window_value,
     wrap_window,
 )
-from brutal_sql.runtime.operators.window_words import (
-    is_window_filter,
-    possessive_window_hint,
-)
+from brutal_sql.runtime.operators.window_words import possessive_window_hint
 
 __all__ = [
     "AggFillOperator",

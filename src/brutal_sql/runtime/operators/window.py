@@ -22,7 +22,7 @@ possessive_window_hint), "question", the text it came from, and optionally
 "value", a Value of extract_values that filters the window value in the
 outer query ("more than 30 days since previous order"): the value is bound
 to a new value slot, never written into the SQL. A value that is not a
-filter on the window value (window_words.is_window_filter) means the
+filter on the window value (window_filter.is_window_filter) means the
 operator does not apply; call it without "value" for the unfiltered
 version.
 
@@ -53,17 +53,14 @@ from brutal_sql.runtime.operators.window_columns import (
     WindowRequest,
     choose_window,
 )
+from brutal_sql.runtime.operators.window_filter import is_window_filter
 from brutal_sql.runtime.operators.window_sql import (
     KINDS,
     RUNNING_TOTAL,
     window_slot,
     wrap_window,
 )
-from brutal_sql.runtime.operators.window_words import (
-    WINDOW,
-    is_window_filter,
-    table_names,
-)
+from brutal_sql.runtime.operators.window_words import WINDOW, table_names
 from brutal_sql.runtime.value_model import Value
 
 FILTERED = "_filtered"
@@ -160,7 +157,7 @@ def read_window_request(parameters: OperatorParameters) -> WindowRequest | None:
         raise OperatorError(f"'hint' must be a {WINDOW!r} Hint")
     if value is not None and not isinstance(value, Value):
         raise OperatorError(f"'value' must be a Value, got {type(value).__name__}")
-    if not isinstance(question, str):
+    if not isinstance(question, str) or not _words_in(question, hint):
         return None
     kind, partition = hint.parameters.get("kind"), hint.parameters.get("partition")
     if type(kind) is not str or kind not in KINDS:
@@ -168,6 +165,11 @@ def read_window_request(parameters: OperatorParameters) -> WindowRequest | None:
     if partition is not None and (not isinstance(partition, str) or not partition):
         return None
     return WindowRequest(hint, KINDS[KINDS.index(kind)], partition, question, value)
+
+
+def _words_in(question: str, hint: Hint) -> bool:
+    """Return True if every matched word of hint is where it says in question."""
+    return all(question[w.start : w.end] == w.text for w in hint.words)
 
 
 def window_phrase(choice: WindowChoice, value: Value | None = None) -> str:
