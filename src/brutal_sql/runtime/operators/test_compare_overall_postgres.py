@@ -184,6 +184,46 @@ def test_average_amount_does_not_reach_quantity_or_unit_price(
     assert operator.applies_to(joined, parameters)
 
 
+def compared_columns(
+    graph: Graph, candidates: list[Candidate], question: str
+) -> list[str]:
+    """Return the WHERE line the operator adds, for each candidate it applies to."""
+    operator = CompareOverallOperator(graph)
+    parameters = compare_parameters(question)
+    return [
+        operator.apply(c, parameters).sql_template.rsplit("\n", 1)[-1]
+        for c in candidates
+        if operator.applies_to(c, parameters)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("question", "unrelated"),
+    [
+        ("order items above the average amount", "quantity"),
+        ("products above the average amount", "unit_price"),
+    ],
+)
+def test_naming_the_table_does_not_compare_an_unrelated_measure(
+    graph: Graph, candidates: list[Candidate], question: str, unrelated: str
+) -> None:
+    compared = compared_columns(graph, candidates, question)
+    assert not any(unrelated in line for line in compared), question
+
+
+def test_orders_above_the_average_amount_compares_total_amount(
+    graph: Graph, candidates: list[Candidate]
+) -> None:
+    orders = find(candidates, "orders[]", ORDER_COLUMNS)
+    compared = CompareOverallOperator(graph).apply(orders, compare_parameters(ABOVE))
+    assert compared.sql_template.endswith(
+        '"orders"."total_amount" > (SELECT AVG("overall"."total_amount") '
+        'FROM "joins_shop"."orders" AS "overall")'
+    )
+    lines = compared_columns(graph, candidates, ABOVE)
+    assert lines and all('"total_amount" > (SELECT AVG(' in line for line in lines)
+
+
 def test_the_lowest_does_not_apply_where_the_join_drops_the_lowest_row(
     graph: Graph, candidates: list[Candidate], connection: Connection
 ) -> None:

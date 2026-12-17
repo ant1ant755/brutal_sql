@@ -66,7 +66,7 @@ def test_does_not_compare_a_measure_the_question_does_not_mean() -> None:
     only_discount = orders_candidate("id", "discount")
     parameters = compare_parameters("orders with total amount above average")
     assert OPERATOR.applies_to(only_discount, parameters) is False
-    assert OPERATOR.applies_to(only_discount, compare_parameters(ABOVE)) is True
+    assert OPERATOR.applies_to(only_discount, compare_parameters(ABOVE)) is False
 
 
 def test_does_not_guess_between_unnamed_measures() -> None:

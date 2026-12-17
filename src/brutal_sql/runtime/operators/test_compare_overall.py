@@ -123,7 +123,7 @@ def test_added_before_an_existing_order_by() -> None:
 def test_registry_applies_it_by_name() -> None:
     registry = OperatorRegistry()
     registry.register(OPERATOR)
-    parameters = compare_parameters("orders above average")
+    parameters = compare_parameters("orders above average amount")
     assert registry.applicable(ORDERS, parameters) == (OPERATOR,)
     found = registry.apply_if_applicable("compare_overall", ORDERS, parameters)
     assert found is not None and found.sql_template.endswith(OVERALL_AVG)

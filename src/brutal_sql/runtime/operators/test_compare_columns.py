@@ -3,6 +3,7 @@
 import copy
 import dataclasses
 
+from brutal_sql.candidates import Candidate
 from brutal_sql.graph import Graph
 from brutal_sql.runtime.operators import CompareOverallOperator, keeps_every_row
 from brutal_sql.runtime.operators.compare_columns import reached_by_required_keys
@@ -25,7 +26,7 @@ def linked_graph(nullable: bool = False) -> Graph:
     return graph
 
 
-def with_sql(suffix: str) -> object:
+def with_sql(suffix: str) -> Candidate:
     """Return ORDERS with suffix added to its SQL."""
     return dataclasses.replace(ORDERS, sql_template=ORDERS.sql_template + suffix)
 

@@ -63,9 +63,11 @@ def test_choose_measure_named_or_only() -> None:
     discount = read_compare_request(compare_parameters("discount above average"))
     measures = [i for i in items_of(TWO_MEASURES).values() if is_plain_measure(i)]
     assert choose_measure(GRAPH, measures, discount).name == "orders.discount"
-    unnamed = read_compare_request(compare_parameters("orders above average"))
+    unnamed = read_compare_request(compare_parameters("orders above average amount"))
     assert choose_measure(GRAPH, measures, unnamed) is None
     assert choose_measure(GRAPH, measures[:1], unnamed) == measures[0]
+    table_only = read_compare_request(compare_parameters("orders above average"))
+    assert choose_measure(GRAPH, measures[:1], table_only) is None
     assert choose_measure(GRAPH, [], unnamed) is None
 
 
@@ -103,7 +105,11 @@ def test_fallback_fits_needs_the_table_or_a_word_of_the_measure() -> None:
 
 @pytest.mark.parametrize(
     "question",
-    ["customers above average", "above average number of orders"],
+    [
+        "customers above average",
+        "orders above average",
+        "above average number of orders",
+    ],
 )
 def test_fallback_does_not_fit_unrelated_or_count_questions(question: str) -> None:
     total = items_of(ORDERS)["orders.total_amount"]

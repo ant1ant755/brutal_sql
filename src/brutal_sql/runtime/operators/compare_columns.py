@@ -3,10 +3,11 @@
 The measure is the hint's column, else the output measure the question
 names nearest the hint. For an average only, a question that names no
 output measure in full still reaches the only measure in the output when
-it names that measure's table or one of its words ("orders above the
-average amount" reaches orders.total_amount by "amount" or "orders"), but
-never an unrelated one: on order_items it is not quantity. A question that
-speaks of a count ("number of orders") never falls back.
+it names a word of that measure's own column name ("orders above the
+average amount" reaches orders.total_amount by "amount"), but never an
+unrelated one: "order items above the average amount" is not quantity, and
+naming the table alone is not enough. A question that speaks of a count
+("number of orders") never falls back.
 
 "The highest / lowest" compares with MAX or MIN over the whole table, which
 is right only when the candidate keeps every row of the column's table:
@@ -73,16 +74,17 @@ def choose_measure(
 
 def fallback_fits(graph: Graph, item: OutputItem, request: CompareRequest) -> bool:
     """Return True if an average may compare item, which the question does
-    not name in full: it names item's table or one of its words, and no
-    count of a table."""
+    not name in full: it names a word of item's own column name ("amount"
+    for total_amount), and no count of a table. Naming the table alone is
+    not enough: "order items above the average amount" is not quantity."""
     question = request.question or ""
     if request.function != AVERAGE:
         return False
     counts = [f"number of {readable_name(node.name)}" for node in graph.nodes]
     if mention_spans(question, counts):
         return False
-    words = [readable_name(item.column.table), *item.words.split()]
-    return bool(mention_spans(question, words))
+    words = {*readable_name(item.column.column).split(), *item.words.split()}
+    return bool(mention_spans(question, sorted(words)))
 
 
 def named_nearer(
@@ -143,7 +145,9 @@ def reached_by_required_keys(graph: Graph, start: str, tables: set[str]) -> set[
     """Return start and the tables reached from it along NOT NULL forward edges.
 
     Each row of start meets exactly one row of each such table, so an inner
-    join to it drops no row of start.
+    join to it drops no row of start. Known limit: only the tables are
+    checked, not the edge a JOIN uses; two foreign keys between the same
+    two tables, one NOT NULL and one nullable, are taken as NOT NULL.
     """
     nodes = {node.name: node for node in graph.nodes}
     reached, waiting = {start}, [start]
