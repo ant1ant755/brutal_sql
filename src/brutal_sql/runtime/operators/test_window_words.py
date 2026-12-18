@@ -81,11 +81,12 @@ def test_names_a_measure_in_full_or_by_one_word() -> None:
     assert not names_a_measure(GRAPH, "time since previous order")
 
 
-def test_a_number_before_days_filters_a_date_gap() -> None:
+def test_a_number_before_days_is_never_a_filter() -> None:
     question = "orders more than 30 days since previous order"
     value = extract_values(question, GRAPH)[0]
-    assert is_window_filter(GRAPH, question, value, window_hint(question), ORDERED_AT)
-    assert not is_window_filter(GRAPH, question, value, window_hint(question), AMOUNT)
+    hint = window_hint(question)
+    assert not is_window_filter(GRAPH, question, value, hint, ORDERED_AT)
+    assert not is_window_filter(GRAPH, question, value, hint, AMOUNT)
 
 
 def test_a_number_after_the_window_words_filters_a_running_total() -> None:

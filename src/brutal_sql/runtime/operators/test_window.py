@@ -151,22 +151,14 @@ def test_one_word_of_the_measure_name_is_enough() -> None:
     assert 'SUM("orders"."total_amount")' in windowed.sql_template
 
 
-def test_a_filter_on_the_window_value_goes_in_the_outer_query() -> None:
+def test_n_days_since_previous_order_gets_the_plain_gap() -> None:
     question = "orders with more than 30 days since previous order per customer"
-    parameters = window_parameters(question, with_value=True)
-    windowed, values = OPERATOR.apply_with_values(ORDERS, parameters)
-    lines = windowed.sql_template.split("\n")
-    assert lines[-2:] == [
-        ') AS "windowed"',
-        'WHERE "windowed"."days_since_previous" {op1} {value1}',
-    ]
-    assert "30" not in windowed.sql_template
-    assert windowed.value_slots[0].operators == (">",)
-    assert values == {"value1": 30}
-    assert windowed.candidate_id.endswith("+window:previous_filtered")
-    assert windowed.sentence.endswith("per customer, greater than 30 days.")
-    filled = fill_candidate(windowed, values=values)
-    assert filled.sql.endswith('"days_since_previous" > %(value1)s')
+    plain_gap = OPERATOR.apply(ORDERS, window_parameters(PER_CUSTOMER))
+    windowed, values = OPERATOR.apply_with_values(ORDERS, window_parameters(question))
+    assert windowed.sql_template == plain_gap.sql_template
+    assert "WHERE" not in windowed.sql_template and "30" not in windowed.sentence
+    assert values == {}
+    assert not OPERATOR.applies_to(ORDERS, window_parameters(question, True))
 
 
 def test_a_running_total_filter_follows_the_window_words() -> None:
@@ -174,8 +166,13 @@ def test_a_running_total_filter_follows_the_window_words() -> None:
     parameters = window_parameters(question, with_value=True)
     windowed, values = OPERATOR.apply_with_values(ORDERS, parameters)
     assert windowed.sql_template.endswith('"running_total" {op1} {value1}')
+    assert "9" not in windowed.sql_template
     assert windowed.value_slots[0].operators == ("<=",)
     assert values == {"value1": 9}
+    assert windowed.candidate_id.endswith("+window:running_total_filtered")
+    assert windowed.sentence.endswith("per customer, at most 9.")
+    filled = fill_candidate(windowed, values=values)
+    assert filled.sql.endswith('"running_total" <= %(value1)s')
 
 
 def test_a_three_table_tree_orders_items_by_their_order_date() -> None:

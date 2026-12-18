@@ -158,12 +158,18 @@ def test_running_total_per_customer_on_joins_shop(
     assert expected == {10: 7.0, 11: 14.5, 12: 0.0}
 
 
-def test_more_than_30_days_since_previous_order_keeps_only_order_11(
+def test_more_than_30_days_since_previous_order_keeps_every_order(
     shop_graph: Graph, shop: Connection
 ) -> None:
     orders = table_candidate("joins_shop", "orders", SHOP_COLUMNS)
     question = "orders with more than 30 days since previous order per customer"
-    assert window_by_id(shop_graph, orders, question, shop) == {11: 36.0}
+    hint = next(h for h in read_hints(question) if h.operator == "window")
+    parameters = {"hint": hint, "question": question}
+    windowed, bound = WindowOperator(shop_graph).apply_with_values(orders, parameters)
+    filled = fill_candidate(windowed, values=bound)
+    rows = shop.exec_driver_sql(filled.sql, filled.parameters).fetchall()
+    assert bound == {}
+    assert {row[0]: _number(row[-1]) for row in rows} == {10: None, 11: 36.0, 12: None}
 
 
 def test_tied_dates_follow_the_primary_key(

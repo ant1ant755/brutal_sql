@@ -10,10 +10,7 @@ from brutal_sql.runtime.operators import is_window_filter
 from brutal_sql.runtime.operators.select_items import OutputItem
 from brutal_sql.runtime.operators.test_window import OPERATOR, ORDERS, shop_graph
 from brutal_sql.runtime.operators.test_window_words import AMOUNT, ORDERED_AT
-from brutal_sql.runtime.operators.window_filter import (
-    follows_window_words,
-    is_days_gap,
-)
+from brutal_sql.runtime.operators.window_filter import follows_window_words
 from brutal_sql.runtime.value_model import DateRange, Value, ValueKind
 
 GRAPH = shop_graph()
@@ -74,23 +71,6 @@ def test_a_comparison_on_the_rows_own_measure_is_not_a_window_filter(
 @pytest.mark.parametrize(
     "question",
     [
-        "orders with more than 30 days since previous order per customer",
-        "orders with at least 30 days between them and the previous order",
-        "orders with gaps of more than 30 days since previous order",
-        "orders with a gap of at most 30 days per customer since previous order",
-        "orders with more than 30 days since last order",
-        "orders with more than 30 days since their previous order",
-        "orders with time since previous order is more than 30 days",
-        "orders with time since previous order per customer of more than 30 days",
-    ],
-)
-def test_a_gap_in_days_filters_a_date_gap(question: str) -> None:
-    assert fits(question, ORDERED_AT)
-
-
-@pytest.mark.parametrize(
-    "question",
-    [
         "orders placed more than 30 days ago with time since previous order",
         "orders with time since previous order more than 30",
         "orders with time since previous order and total amount more than 30",
@@ -103,7 +83,7 @@ def test_a_gap_in_days_filters_a_date_gap(question: str) -> None:
         "orders with more than 30 days since signup and time since previous order",
     ],
 )
-def test_a_number_not_tied_to_the_gap_is_not_a_date_filter(question: str) -> None:
+def test_a_number_beside_a_date_gap_is_not_a_filter(question: str) -> None:
     assert not fits(question, ORDERED_AT)
     assert not applies(question)
 
@@ -119,23 +99,6 @@ def test_a_value_without_a_comparison_or_not_a_number_is_not_a_filter() -> None:
     assert not is_window_filter(GRAPH, question, dates, hint, AMOUNT)
 
 
-def gap(question: str) -> bool:
-    """Return is_days_gap for the question's first value and window hint."""
-    hint = next(h for h in read_hints(question) if h.operator == "window")
-    value = extract_values(question, GRAPH)[0]
-    start = min(value.words.start, value.comparison_words.start)
-    return is_days_gap(question, value, hint, start)
-
-
-def test_is_days_gap_needs_the_number_to_reach_the_previous_row() -> None:
-    assert gap("gaps of more than 30 days since previous order")
-    assert gap("more than 30 days between them and the previous order")
-    assert gap("more than 30 days since the customer's previous order")
-    assert not gap("more than 30 days since signup and previous order")
-    assert not gap("more than 30 days previous order")
-    assert not gap("previous order more than 30 days")
-
-
 def test_follows_window_words_needs_the_comparison_after_them() -> None:
     question = f"{RUNNING} is more than 10"
     hint = next(h for h in read_hints(question) if h.operator == "window")
@@ -146,3 +109,35 @@ def test_follows_window_words_needs_the_comparison_after_them() -> None:
     late_hint = next(h for h in read_hints(late) if h.operator == "window")
     late_start = late.index("more than")
     assert not follows_window_words(GRAPH, late, late_hint, AMOUNT, late_start)
+
+
+DAY_GAP_QUESTIONS = [
+    "orders with more than 30 days since previous order per customer",
+    "orders placed more than 30 days after their previous order",
+    "orders placed more than 5 days after the previous holiday",
+    "orders with time since previous order per customer more than 3 days after "
+    "ordered",
+    "orders with time since previous order is more than 30 days",
+]
+"""Questions with "N days": the day-gap filter is not built (ANT-122)."""
+
+
+@pytest.mark.parametrize("question", DAY_GAP_QUESTIONS)
+def test_n_days_is_never_a_filter_on_a_date_gap(question: str) -> None:
+    assert not fits(question, ORDERED_AT)
+    assert not applies(question)
+
+
+@pytest.mark.parametrize("question", DAY_GAP_QUESTIONS)
+def test_n_days_without_a_value_adds_no_filter_and_no_bound_value(
+    question: str,
+) -> None:
+    hint = next(h for h in read_hints(question) if h.operator == "window")
+    parameters = {"hint": hint, "question": question}
+    if not OPERATOR.applies_to(ORDERS, parameters):
+        return  # "previous holiday" may stop applying in ANT-122; no filter either way
+    windowed, values = OPERATOR.apply_with_values(ORDERS, parameters)
+    assert "WHERE" not in windowed.sql_template
+    assert values == {}
+    assert windowed.value_slots == ORDERS.value_slots
+    assert windowed.candidate_id.endswith("+window:previous")

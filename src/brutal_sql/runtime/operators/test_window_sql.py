@@ -66,7 +66,8 @@ def test_window_slot_allows_one_comparison_on_the_windowed_column() -> None:
     assert slot.slot_id == "value2"
     assert slot.column == TableColumn("windowed", "running_total")
     assert slot.operators == (">=",)
-    for column, comparison in (("rn", ">"), ("running_total", "LIKE")):
+    refused = (("rn", ">"), ("running_total", "LIKE"), ("days_since_previous", ">"))
+    for column, comparison in refused:
         with pytest.raises(OperatorError):
             window_slot(1, column, comparison)
 
@@ -98,4 +99,4 @@ def test_wrap_window_refuses_sql_it_cannot_wrap(sql: str) -> None:
 
 def test_wrap_window_refuses_a_slot_of_another_column() -> None:
     with pytest.raises(OperatorError, match="slot must be"):
-        wrap_window(SQL, SPEC, window_slot(1, "days_since_previous", ">"))
+        wrap_window(SQL, SPEC, window_slot(1, "change_since_previous", ">"))

@@ -99,11 +99,11 @@ def test_window_phrase_names_each_kind_from_the_schema() -> None:
     assert window_phrase(choice) == "with change in total amount since previous order"
 
 
-def test_window_phrase_adds_the_filter_in_days_for_a_gap() -> None:
-    question = "orders with more than 30 days since previous order per customer"
+def test_window_phrase_adds_the_filter_of_a_running_total() -> None:
+    question = "orders with running total of total amount per customer is more than 10"
     choice = choose_window(GRAPH, ORDERS, request(question))
     value = extract_values(question, GRAPH)[0]
     assert window_phrase(choice, value) == (
-        "with time since previous order per customer, greater than 30 days"
+        "with running total of total amount per customer, greater than 10"
     )
-    assert "30" not in window_phrase(choice)
+    assert "10" not in window_phrase(choice)

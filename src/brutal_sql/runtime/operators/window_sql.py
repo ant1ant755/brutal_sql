@@ -12,13 +12,12 @@
     / 86400 END AS "days_since_previous"                    <- one line
     FROM "joins_shop"."orders" AS "orders"
     ) AS "windowed"
-    WHERE "windowed"."days_since_previous" {op1} {value1}   <- with a filter
 
 The three window values:
 
 * previous on a date: the days since the previous row's date, a number
-  (EXTRACT(EPOCH ...) works on date, timestamp and timestamptz), so a
-  filter compares it with a bound number of days;
+  (EXTRACT(EPOCH ...) works on date, timestamp and timestamptz); it is
+  never filtered (the day-gap filter is ANT-122);
 * previous on a measure: the measure minus the previous row's measure;
 * running total: SUM of the measure up to and including the row, with an
   explicit ROWS frame.
@@ -29,7 +28,8 @@ belongs to no group and a row with a NULL date has no place in the order:
 both keep their row, with a NULL value.
 
 The result is always wrapped, so no later WHERE can change the rows the
-window reads; a filter on the window value goes in the outer query, through
+window reads; a filter on a running total or a change goes in the outer
+query ("WHERE "windowed"."running_total" {op1} {value1}"), through
 a value slot with one allowlisted comparison and a bound value. Every
 expression is the candidate's own SELECT expression or a quoted primary
 key; no text of the question reaches the SQL.
@@ -55,6 +55,8 @@ CHANGE_COLUMN = "change_since_previous"
 TOTAL_COLUMN = "running_total"
 WINDOW_COLUMNS = (DAYS_COLUMN, CHANGE_COLUMN, TOTAL_COLUMN)
 """The only names the window value ever gets."""
+FILTERABLE_COLUMNS = (CHANGE_COLUMN, TOTAL_COLUMN)
+"""The window values a value slot may filter: never the date gap."""
 WINDOWED = "windowed"
 SECONDS_PER_DAY = 86400
 RUNNING_FRAME = " ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW"
@@ -128,11 +130,11 @@ def _require_spec(spec: object) -> None:
 def window_slot(number: int, column: str, comparison: str) -> ValueSlot:
     """Return value slot number on "windowed"."<column>" with one comparison.
 
-    Raises OperatorError if column is not a window column or comparison is
-    not one of COMPARISONS.
+    Raises OperatorError if column is not one of FILTERABLE_COLUMNS (a date
+    gap is never filtered) or comparison is not one of COMPARISONS.
     """
-    if column not in WINDOW_COLUMNS:
-        raise OperatorError(f"column must be one of {WINDOW_COLUMNS}")
+    if column not in FILTERABLE_COLUMNS:
+        raise OperatorError(f"column must be one of {FILTERABLE_COLUMNS}")
     if type(comparison) is not str or comparison not in COMPARISONS:
         raise OperatorError(f"comparison must be one of {COMPARISONS}")
     target = TableColumn(WINDOWED, column)

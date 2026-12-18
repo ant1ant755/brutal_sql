@@ -19,12 +19,14 @@
 
 The parameters are "hint", a window Hint (read_hints, or
 possessive_window_hint), "question", the text it came from, and optionally
-"value", a Value of extract_values that filters the window value in the
-outer query ("more than 30 days since previous order"): the value is bound
-to a new value slot, never written into the SQL. A value that is not a
-filter on the window value (window_filter.is_window_filter) means the
-operator does not apply; call it without "value" for the unfiltered
-version.
+"value", a Value of extract_values that filters a running total or a
+change in the outer query ("running total of total amount per customer is
+more than 10"): the value is bound to a new value slot, never written into
+the SQL. A value that is not a filter on the window value
+(window_filter.is_window_filter) means the operator does not apply; call it
+without "value" for the unfiltered version. A date gap is never filtered:
+"more than 30 days since previous order" gets only the plain gap, without
+"value" (the day-gap filter is ANT-122).
 
 Which columns, and where the operator applies, is in window_columns.py;
 the SQL is in window_sql.py. The result is always wrapped, so nothing is
@@ -177,7 +179,7 @@ def window_phrase(choice: WindowChoice, value: Value | None = None) -> str:
 
     "with time since previous order per customer", "with change in total
     amount since previous order", "with running total of total amount per
-    customer", and with a value " greater than 30 days". Every word comes
+    customer", and with a value ", greater than 10". Every word comes
     from the schema or the parsed number, never the question's text.
     """
     target, row = choice.target, table_names(choice.row_table)[-1]
@@ -190,5 +192,4 @@ def window_phrase(choice: WindowChoice, value: Value | None = None) -> str:
     group = f" per {choice.partition.words}" if choice.partition else ""
     if value is None:
         return start + group
-    days = " days" if target.role is ColumnRole.DATE else ""
-    return f"{start}{group}, {COMPARISON_WORDS[value.comparison]} {value.value}{days}"
+    return f"{start}{group}, {COMPARISON_WORDS[value.comparison]} {value.value}"

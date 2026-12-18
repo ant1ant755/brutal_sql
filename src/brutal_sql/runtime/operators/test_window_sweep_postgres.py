@@ -8,7 +8,8 @@ is in the output, else as (date, value) pairs. A refused candidate is fine;
 a wrong answer is not. Each question must apply to at least one candidate,
 its hand-written answer must hold a value that is not NULL (so an operator
 giving NULL everywhere cannot pass), and a tree of three or more tables
-must be checked row by row.
+must be checked row by row. A date gap is never filtered (the day-gap
+filter is ANT-122), so only a running total carries a filter here.
 """
 
 from collections.abc import Iterator
@@ -40,10 +41,6 @@ HAND_WRITTEN = {
     "days between each order and the customer's previous order": (
         "orders",
         GAP_BY_CUSTOMER,
-    ),
-    "orders with more than 30 days since previous order per customer": (
-        "orders",
-        f"SELECT * FROM ({GAP_BY_CUSTOMER}) g WHERE v > 30",
     ),
     "orders with running total of total amount per customer": (
         "orders",
@@ -78,11 +75,10 @@ HAND_WRITTEN = {
         f"""SELECT i.id, o.ordered_at, i.quantity - LAG(i.quantity) OVER
         (PARTITION BY i.order_id ORDER BY o.ordered_at, i.id) {ITEMS}""",
     ),
-    "orders with more than 30 days since previous order": (
+    "orders with time since previous order": (
         "orders",
-        f"""SELECT * FROM (SELECT id, ordered_at, EXTRACT(EPOCH FROM ordered_at
-        - LAG(ordered_at) OVER (ORDER BY ordered_at, id)) / 86400 AS v
-        FROM {S}.orders) g WHERE v > 30""",
+        f"""SELECT id, ordered_at, EXTRACT(EPOCH FROM ordered_at - LAG(ordered_at)
+        OVER (ORDER BY ordered_at, id)) / 86400 FROM {S}.orders""",
     ),
     "complaints with time since previous complaint": (
         "complaints",
