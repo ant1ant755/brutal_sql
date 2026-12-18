@@ -7,6 +7,7 @@ import pytest
 from brutal_sql.runtime import extract_values, read_hints
 from brutal_sql.runtime.hints import MatchedWords
 from brutal_sql.runtime.operators import is_window_filter
+from brutal_sql.runtime.operators.select_items import OutputItem
 from brutal_sql.runtime.operators.test_window import OPERATOR, ORDERS, shop_graph
 from brutal_sql.runtime.operators.test_window_words import AMOUNT, ORDERED_AT
 from brutal_sql.runtime.operators.window_filter import (
@@ -20,7 +21,7 @@ RUNNING = "orders with running total of total amount per customer"
 CHANGE = "orders with change in total amount since previous order per customer"
 
 
-def fits(question: str, target=AMOUNT) -> bool:
+def fits(question: str, target: OutputItem = AMOUNT) -> bool:
     """Return is_window_filter for the question's first value and window hint."""
     hint = next(h for h in read_hints(question) if h.operator == "window")
     value = extract_values(question, GRAPH)[0]
@@ -77,6 +78,10 @@ def test_a_comparison_on_the_rows_own_measure_is_not_a_window_filter(
         "orders with at least 30 days between them and the previous order",
         "orders with gaps of more than 30 days since previous order",
         "orders with a gap of at most 30 days per customer since previous order",
+        "orders with more than 30 days since last order",
+        "orders with more than 30 days since their previous order",
+        "orders with time since previous order is more than 30 days",
+        "orders with time since previous order per customer of more than 30 days",
     ],
 )
 def test_a_gap_in_days_filters_a_date_gap(question: str) -> None:
@@ -89,10 +94,18 @@ def test_a_gap_in_days_filters_a_date_gap(question: str) -> None:
         "orders placed more than 30 days ago with time since previous order",
         "orders with time since previous order more than 30",
         "orders with time since previous order and total amount more than 30",
+        "orders with time since previous order per customer, shipped more than 3 "
+        "days after ordered",
+        "orders with time since previous order per customer and more than 30 days "
+        "since signup",
+        "orders with more than 20 days from ordered to delivered and time since "
+        "previous order",
+        "orders with more than 30 days since signup and time since previous order",
     ],
 )
 def test_a_number_not_tied_to_the_gap_is_not_a_date_filter(question: str) -> None:
     assert not fits(question, ORDERED_AT)
+    assert not applies(question)
 
 
 def test_a_value_without_a_comparison_or_not_a_number_is_not_a_filter() -> None:
@@ -106,12 +119,21 @@ def test_a_value_without_a_comparison_or_not_a_number_is_not_a_filter() -> None:
     assert not is_window_filter(GRAPH, question, dates, hint, AMOUNT)
 
 
-def test_is_days_gap_reads_the_words_around_the_number() -> None:
-    question = "gaps of more than 30 days"
+def gap(question: str) -> bool:
+    """Return is_days_gap for the question's first value and window hint."""
+    hint = next(h for h in read_hints(question) if h.operator == "window")
     value = extract_values(question, GRAPH)[0]
-    assert is_days_gap(question, value, 8)
-    other = "more than 30 days ago"
-    assert not is_days_gap(other, extract_values(other, GRAPH)[0], 0)
+    start = min(value.words.start, value.comparison_words.start)
+    return is_days_gap(question, value, hint, start)
+
+
+def test_is_days_gap_needs_the_number_to_reach_the_previous_row() -> None:
+    assert gap("gaps of more than 30 days since previous order")
+    assert gap("more than 30 days between them and the previous order")
+    assert gap("more than 30 days since the customer's previous order")
+    assert not gap("more than 30 days since signup and previous order")
+    assert not gap("more than 30 days previous order")
+    assert not gap("previous order more than 30 days")
 
 
 def test_follows_window_words_needs_the_comparison_after_them() -> None:

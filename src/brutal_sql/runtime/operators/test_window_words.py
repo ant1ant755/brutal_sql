@@ -2,7 +2,7 @@
 
 from brutal_sql.graph import ColumnRole, TableColumn
 from brutal_sql.runtime import extract_values, read_hints
-from brutal_sql.runtime.hints import MatchedWords
+from brutal_sql.runtime.hints import Hint, MatchedWords
 from brutal_sql.runtime.operators import is_window_filter, possessive_window_hint
 from brutal_sql.runtime.operators.select_items import OutputItem
 from brutal_sql.runtime.operators.test_window import make_hint, shop_graph
@@ -34,7 +34,7 @@ ORDERED_AT = OutputItem(
 )
 
 
-def window_hint(question: str):
+def window_hint(question: str) -> Hint:
     """Return the question's window hint."""
     return next(h for h in read_hints(question) if h.operator == "window")
 
