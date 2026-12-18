@@ -30,9 +30,9 @@ import dataclasses
 from brutal_sql.candidates import Candidate
 from brutal_sql.graph import Graph, ValueSlot
 from brutal_sql.runtime.operator import Rewrite
-from brutal_sql.runtime.operators.select_items import COUNT_PREFIX
 from brutal_sql.runtime.operators.where_columns import (
     FAR,
+    counted_noun,
     named_elsewhere,
     nearest_mention,
     value_span,
@@ -106,8 +106,8 @@ def slot_names(slot: ValueSlot) -> tuple[str, ...]:
     """
     column = slot.column.column
     names = [readable_name(column)]
-    if column.startswith(COUNT_PREFIX):
-        counted = readable_name(column.removeprefix(COUNT_PREFIX))
+    counted = counted_noun(column)
+    if counted is not None:
         names += [counted, f"number of {counted}"]
     if column.endswith(KEY_SUFFIX) and column != KEY_SUFFIX:
         names.append(readable_name(column.removesuffix(KEY_SUFFIX)))
