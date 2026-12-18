@@ -27,11 +27,13 @@ from brutal_sql.runtime.operators.test_compare_group import compare_group_parame
 
 pytestmark = pytest.mark.postgres
 
-S = "joins_shop"
-ORDERS = f"FROM {S}.orders o JOIN {S}.customer c ON c.id = o.customer_id"
-ITEMS = f"FROM {S}.order_items i JOIN {S}.orders o ON o.id = i.order_id"
-ITEMS_COUNTRY = f"{ITEMS} JOIN {S}.customer c ON c.id = o.customer_id"
-ITEMS_PRODUCT = f"FROM {S}.order_items i JOIN {S}.products p ON p.id = i.product_id"
+SCHEMA = "joins_shop"
+ORDERS = f"FROM {SCHEMA}.orders o JOIN {SCHEMA}.customer c ON c.id = o.customer_id"
+ITEMS = f"FROM {SCHEMA}.order_items i JOIN {SCHEMA}.orders o ON o.id = i.order_id"
+ITEMS_COUNTRY = f"{ITEMS} JOIN {SCHEMA}.customer c ON c.id = o.customer_id"
+ITEMS_PRODUCT = (
+    f"FROM {SCHEMA}.order_items i JOIN {SCHEMA}.products p ON p.id = i.product_id"
+)
 ORDER_TOTAL = "o.id, o.total_amount, AVG(o.total_amount) OVER (PARTITION BY {})"
 ITEM_QUANTITY = "i.id, i.quantity, AVG(i.quantity) OVER (PARTITION BY {})"
 HAND_WRITTEN = {
@@ -79,7 +81,7 @@ HAND_WRITTEN = {
         "products",
         ">",
         f"""SELECT id, unit_price, AVG(unit_price) OVER (PARTITION BY category)
-        FROM {S}.products""",
+        FROM {SCHEMA}.products""",
     ),
 }
 
@@ -157,7 +159,11 @@ def applied_candidates(
     form 1 applies to."""
     operator = CompareGroupOperator(graph)
     parameters = compare_group_parameters(question)
-    applied = [c for c in candidates if operator.applies_to(c, parameters)]
+    applied = [
+        candidate
+        for candidate in candidates
+        if operator.applies_to(candidate, parameters)
+    ]
     return operator, parameters, applied
 
 
@@ -190,10 +196,10 @@ def test_the_sweep_checks_three_table_trees_row_by_row(
 ) -> None:
     _, _, applied = applied_candidates(graph, candidates, question)
     big = [
-        c
-        for c in applied
-        if len(joined_tables(c.sql_template)) >= 3
-        and "order_items.id" in c.output_columns
+        candidate
+        for candidate in applied
+        if len(joined_tables(candidate.sql_template)) >= 3
+        and "order_items.id" in candidate.output_columns
     ]
     assert big, f"no tree of three or more tables was checked for {question!r}"
 
@@ -201,13 +207,16 @@ def test_the_sweep_checks_three_table_trees_row_by_row(
 def test_fan_out_trees_are_refused_at_the_default_caps(
     graph: Graph, candidates: list[Candidate]
 ) -> None:
+    """A regression guard only: the graph-only check of main already refused
+    orders joined to their items. The fix itself is proven by the shapes in
+    test_compare_group_fan_out.py, which main accepted."""
     question = "orders with total amount above average per customer"
     _, _, applied = applied_candidates(graph, candidates, question)
     repeating = [
-        c.candidate_id
-        for c in candidates
-        if "orders.total_amount" in c.output_columns
-        and "order_items" in joined_tables(c.sql_template)
+        candidate.candidate_id
+        for candidate in candidates
+        if "orders.total_amount" in candidate.output_columns
+        and "order_items" in joined_tables(candidate.sql_template)
     ]
     assert repeating, "no tree joining orders to its items was built"
-    assert not {c.candidate_id for c in applied} & set(repeating)
+    assert not {candidate.candidate_id for candidate in applied} & set(repeating)

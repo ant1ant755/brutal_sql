@@ -23,6 +23,13 @@ TABLE_COLUMNS = {
         "order_id": KEY,
         "refund": MEASURE,
     },
+    "order_items": {
+        "id": KEY,
+        "order_id": KEY,
+        "product_id": KEY,
+        "quantity": MEASURE,
+    },
+    "products": {"id": KEY, "category": ColumnRole.CATEGORY},
 }
 SELECT = 'SELECT "complaints"."id", "complaints"."customer_id", "complaints"."refund"'
 FROM = 'FROM "shop"."complaints" AS "complaints"'
@@ -42,7 +49,8 @@ QUESTION = "complaints with refund above average per customer"
 
 
 def fan_out_graph() -> Graph:
-    """Return customer, orders and complaints; complaints.order_id nullable."""
+    """Return customer, orders, complaints, order_items and products;
+    complaints.order_id is the only nullable foreign key."""
     nodes = [
         EntityNode(
             table,
@@ -57,6 +65,8 @@ def fan_out_graph() -> Graph:
     graph.add_foreign_key(
         "complaints", "order_id", "orders", "id", "e", "f", nullable=True
     )
+    graph.add_foreign_key("order_items", "order_id", "orders", "id", "g", "h")
+    graph.add_foreign_key("order_items", "product_id", "products", "id", "i", "j")
     return graph
 
 
