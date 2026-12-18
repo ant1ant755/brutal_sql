@@ -33,6 +33,7 @@ from brutal_sql.runtime.operator import Rewrite
 from brutal_sql.runtime.operators.where_columns import (
     FAR,
     counted_noun,
+    counted_noun_distance,
     named_elsewhere,
     nearest_mention,
     value_span,
@@ -90,9 +91,19 @@ def is_named_for_slot(
     """Return True if the question names the slot's column near the value.
 
     It must name the slot's column (slot_names) and, with graph, name no
-    other column of the value's role nearer to the value.
+    other column of the value's role nearer to the value. A count slot's
+    bare counted noun ("orders") names it only right after the value, as
+    in named_elsewhere: "more than 3 orders", not "orders costing more
+    than 100".
     """
-    distance = nearest_mention(question, slot_names(slot), value_span(value))
+    words = value_span(value)
+    column = slot.column.column
+    noun = counted_noun(column)
+    names = [name for name in slot_names(slot) if name != noun]
+    distance = min(
+        nearest_mention(question, names, words),
+        counted_noun_distance(question, column, words),
+    )
     if distance >= FAR:
         return False
     return not named_elsewhere(graph, {slot.column}, value, question, distance)

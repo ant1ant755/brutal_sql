@@ -116,3 +116,42 @@ def test_counted_nouns_only_claim_values_they_follow(
     assert any(where_applies(counted_shop, c, before) for c in amounts)
     for candidate in amounts:
         assert not where_applies(counted_shop, candidate, EXAMPLES[1])
+
+
+NAMED_TOTAL_AMOUNT = (
+    "total amount over 100 for orders",
+    "orders with total amount over 100 and complaints",
+    "total amount of orders more than 100 with complaints",
+    "orders with total amount more than 100 and complaints",
+)
+MAIN_TOTAL_AMOUNT_FILTERS = 151
+"""Candidates of the sweep that main filters by total_amount for these."""
+
+
+def test_a_named_total_amount_keeps_its_filter_after_a_counted_noun(
+    counted_shop: Graph, shop_candidates: list[Candidate]
+) -> None:
+    amounts = [
+        candidate
+        for candidate in shop_candidates
+        if "orders.total_amount" in candidate.output_columns
+        and BLANK not in candidate.sentence
+    ]
+    reference = "orders with total amount over 100"
+    expected = [c for c in amounts if where_applies(counted_shop, c, reference)]
+    assert len(expected) == MAIN_TOTAL_AMOUNT_FILTERS
+    for question in NAMED_TOTAL_AMOUNT:
+        filtered = [c for c in amounts if where_applies(counted_shop, c, question)]
+        assert filtered == expected, question
+
+
+def test_slot_nouns_away_from_the_value_bind_no_orders_count_slot(
+    counted_shop: Graph, shop_candidates: list[Candidate]
+) -> None:
+    slots = open_on(shop_candidates, COUNT_ORDERS)
+    for question in (
+        "orders costing more than 100 that have order items",
+        "orders worth more than 100 from customers with complaints",
+    ):
+        for candidate in slots:
+            assert not where_applies(counted_shop, candidate, question), question

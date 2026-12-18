@@ -18,9 +18,10 @@ that shows only a count of complaints), the value belongs to that column,
 and no output column is chosen.
 
 A count column of the graph (count_order_items) is also named by its bare
-counted noun ("order items"), but only after the value: "more than 1 order
-items" names it, while "order items over 5" does not, since a noun before
-the value says what is counted or filtered, not how many (ANT-118).
+counted noun ("order items"), but only right after the value, with nothing
+but spaces between: "more than 1 order items" names it, while "order items
+over 5" and "total amount over 100 for orders" do not, since a noun
+elsewhere says what is counted or filtered, not how many (ANT-118).
 """
 
 import re
@@ -140,21 +141,27 @@ def _attribute_distance(
 ) -> int:
     """Return the gap from the value to the nearest mention of the attribute.
 
-    A count attribute's bare counted noun counts only after the value.
+    A count attribute's bare counted noun counts only right after the value.
     """
     distance = nearest_mention(question, _attribute_names(attribute), words)
-    noun = counted_noun(attribute.name)
+    return min(distance, counted_noun_distance(question, attribute.name, words))
+
+
+def counted_noun_distance(question: str, column: str, words: MatchedWords) -> int:
+    """Return the gap to the column's counted noun right after the value, or FAR.
+
+    Only spaces may come between the value and the noun: "more than 1
+    complaints" gives 1 for count_complaints, "over 100 and complaints" FAR.
+    A column that is not a count column gives FAR.
+    """
+    noun = counted_noun(column)
     if noun is None:
-        return distance
-    return min(distance, _nearest_mention_after(question, noun, words))
-
-
-def _nearest_mention_after(question: str, name: str, words: MatchedWords) -> int:
-    """Return the gap from the value to the nearest mention of name after it."""
+        return FAR
     gaps = [
         match.start() - words.end
-        for match in _name_pattern(name).finditer(question)
+        for match in _name_pattern(noun).finditer(question)
         if match.start() >= words.end
+        and not question[words.end : match.start()].strip()
     ]
     return min(gaps, default=FAR)
 
