@@ -18,8 +18,9 @@ of a WHERE hint) is form 2. Anything else does not apply.
 
 Form 1 applies only where the window's average is the true per-group
 average over the measure's table: the candidate's rows must be exactly the
-rows of that table (rows_match_table), with no ordering, and groups of more
-than one row. Both forms apply only to non-aggregation candidates with no
+rows of that table (rows_match_table, which reads the candidate's own JOIN
+lines so a join that repeats rows is refused), with no ordering, and groups
+of more than one row. Both forms apply only to non-aggregation candidates with no
 open value slot; a column on the nullable side of a LEFT JOIN is never used.
 
 No value is bound: comparisons and the function are allowlisted constants,

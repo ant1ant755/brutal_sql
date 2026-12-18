@@ -6,8 +6,13 @@ only when the candidate's rows are exactly the rows of that table:
 
 * no outer WHERE or HAVING, and every inner join reached along a NOT NULL
   foreign key (compare_columns.keeps_every_row), so no row is dropped;
-* every joined table, LEFT JOIN included, reached to-one from the measure's
-  table (group_sizes.reached_to_one), so no row is repeated.
+* the candidate's own FROM and JOIN lines keep the measure table's rows,
+  each exactly once (window_rows.rows_are_table_rows, ANT-120): every JOIN
+  is a to-one foreign key of the graph walked from that table, so no row is
+  repeated. The graph alone is not enough: "complaints JOIN customer LEFT
+  JOIN orders ON orders.customer_id = customer.id" repeats a complaint for
+  each order of its customer, though complaints reach orders to-one by
+  complaints.order_id.
 
 Otherwise "orders above their customer's average" on orders joined to their
 items would weigh an order by its number of items, and the operator does
@@ -30,10 +35,7 @@ from brutal_sql.runtime.operators.compare_columns import (
     keeps_every_row,
 )
 from brutal_sql.runtime.operators.compare_overall import is_plain_measure
-from brutal_sql.runtime.operators.group_sizes import (
-    is_one_row_per_group,
-    reached_to_one,
-)
+from brutal_sql.runtime.operators.group_sizes import is_one_row_per_group
 from brutal_sql.runtime.operators.group_value import GROUP_AVERAGE, GROUP_COLUMN
 from brutal_sql.runtime.operators.overall_value import comparable_node
 from brutal_sql.runtime.operators.partition_columns import (
@@ -41,8 +43,9 @@ from brutal_sql.runtime.operators.partition_columns import (
     choose_partition,
 )
 from brutal_sql.runtime.operators.select_items import OutputItem
-from brutal_sql.runtime.operators.sql_clauses import has_ordering, joined_tables
+from brutal_sql.runtime.operators.sql_clauses import has_ordering
 from brutal_sql.runtime.operators.where import filterable_items
+from brutal_sql.runtime.operators.window_rows import rows_are_table_rows
 
 PARTITION_ROLES = (ColumnRole.KEY, ColumnRole.CATEGORY)
 """Groups are made by a key or a category, never by a measure or a date."""
@@ -120,13 +123,13 @@ def _fits_group_average(
 def rows_match_table(graph: Graph, candidate: Candidate, table: str) -> bool:
     """Return True if the candidate's rows are exactly the rows of table.
 
-    No row of table is dropped (keeps_every_row) and none is repeated: every
-    joined table is reached to-one from table.
+    No row of table is dropped (keeps_every_row) and none is repeated: the
+    candidate's own JOIN lines are read, not only the graph
+    (rows_are_table_rows), so a JOIN that fans out is refused.
     """
     if not keeps_every_row(graph, candidate, table):
         return False
-    tables = joined_tables(candidate.sql_template)
-    return tables <= reached_to_one(graph, table, tables)
+    return rows_are_table_rows(graph, candidate.sql_template, table)
 
 
 def has_own_name(candidate: Candidate, item: OutputItem) -> bool:
