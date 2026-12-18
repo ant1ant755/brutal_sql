@@ -53,6 +53,7 @@ from brutal_sql.runtime.operator import (
 )
 from brutal_sql.runtime.operators.union_shape import UnionShape, union_shape
 from brutal_sql.runtime.operators.union_words import (
+    branch_negation,
     is_negated,
     named_tables,
     question_parts,
@@ -60,7 +61,7 @@ from brutal_sql.runtime.operators.union_words import (
 
 UNION = "union"
 MAX_PAIRS = 3
-"""The most UNION candidates built for one question, best-ranked pairs first."""
+"""The most candidate pairs tried for one question, best-ranked first."""
 VARIANT_LENGTH = 12
 
 
@@ -152,7 +153,7 @@ class UnionOperator(Operator):
             and not first.negated
             and first.tables == first_named - root
             and second.tables == second_named - root
-            and second.negated == is_negated(request.second_part)
+            and second.negated == branch_negation(request.second_part)
         )
 
 
@@ -190,25 +191,25 @@ def union_pairs(
     hint: Hint | None,
     question: str,
 ) -> tuple[tuple[Candidate, Candidate], ...]:
-    """Return at most MAX_PAIRS (first, second) pairs the UNION applies to.
+    """Return the (first, second) pairs the UNION applies to, of the first tried.
 
-    candidates are the retrieved top-k, best first; pairs are tried by
-    rank, (0, 1), (0, 2), (1, 2), (0, 3)..., each in the order that fits
-    the question. No hint gives no pairs.
+    candidates are the retrieved top-k, best first. Only the first
+    MAX_PAIRS pairs by rank are tried, (0, 1), (0, 2), (1, 2), each in the
+    order that fits the question; a pair that does not fit is dropped, not
+    replaced. No hint gives no pairs.
     """
     if hint is None:
         return ()
-    found: list[tuple[Candidate, Candidate]] = []
-    for later in range(1, len(candidates)):
-        for earlier in range(later):
-            pair = _fitting_order(
-                operator, candidates[earlier], candidates[later], hint, question
-            )
-            if pair is not None:
-                found.append(pair)
-            if len(found) == MAX_PAIRS:
-                return tuple(found)
-    return tuple(found)
+    found = (
+        _fitting_order(operator, candidates[earlier], candidates[later], hint, question)
+        for earlier, later in ranked_pairs(len(candidates))[:MAX_PAIRS]
+    )
+    return tuple(pair for pair in found if pair is not None)
+
+
+def ranked_pairs(count: int) -> list[tuple[int, int]]:
+    """Return the index pairs of count candidates by rank: (0, 1), (0, 2), (1, 2)..."""
+    return [(earlier, later) for later in range(count) for earlier in range(later)]
 
 
 def _fitting_order(

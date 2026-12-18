@@ -25,7 +25,9 @@ from brutal_sql.runtime.operators.test_union import (
     rooted,
     shop_graph,
     union_hint,
+    union_parameters,
 )
+from brutal_sql.runtime.operators.union import ranked_pairs
 
 GRAPH = shop_graph()
 OPERATOR = UnionOperator(GRAPH)
@@ -205,18 +207,33 @@ def test_union_pairs_never_pairs_different_roots() -> None:
     assert union_pairs(OPERATOR, [WITH_ORDERS, orders], hint, question) == ()
 
 
-def test_union_pairs_keeps_at_most_three_pairs_best_ranked_first() -> None:
+def ordered_and_complained(count: int) -> tuple[list, list]:
+    """Return count candidates with orders and count with complaints."""
     firsts = [
-        rooted(f"WHERE EXISTS {ORDERS_EXISTS}", "c.", name=f"o{n}") for n in range(3)
+        rooted(f"WHERE EXISTS {ORDERS_EXISTS}", "c.", name=f"o{n}")
+        for n in range(count)
     ]
     seconds = [
         rooted(f"WHERE EXISTS {COMPLAINTS_EXISTS}", "c.", name=f"c{n}")
-        for n in range(3)
+        for n in range(count)
     ]
-    ranked = [firsts[0], seconds[0], seconds[1], firsts[1], seconds[2]]
+    return firsts, seconds
+
+
+def test_union_pairs_tries_only_the_first_three_pairs_by_rank() -> None:
+    firsts, seconds = ordered_and_complained(2)
+    ranked = [firsts[0], seconds[0], seconds[1], firsts[1]]
     pairs = union_pairs(OPERATOR, ranked, HINT, QUESTION)
-    assert pairs == (
-        (firsts[0], seconds[0]),
-        (firsts[0], seconds[1]),
-        (firsts[1], seconds[0]),
-    )
+    assert pairs == ((firsts[0], seconds[0]), (firsts[0], seconds[1]))
+
+
+def test_a_fitting_pair_after_the_first_three_is_never_tried() -> None:
+    firsts, seconds = ordered_and_complained(3)
+    ranked = [firsts[0], firsts[1], firsts[2], seconds[0]]
+    assert union_pairs(OPERATOR, ranked, HINT, QUESTION) == ()
+    assert OPERATOR.applies_to(firsts[0], union_parameters(seconds[0]))
+
+
+def test_ranked_pairs_go_by_the_later_rank_first() -> None:
+    assert ranked_pairs(4)[:4] == [(0, 1), (0, 2), (1, 2), (0, 3)]
+    assert ranked_pairs(1) == [] and ranked_pairs(0) == []

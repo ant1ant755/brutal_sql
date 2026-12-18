@@ -10,6 +10,12 @@ conditions, by the graph's own table names:
 
 Words are compared in singular form and as whole words; a name found inside
 a longer name ("order" in "order items") counts only as the longer one.
+
+branch_negation says whether the second part is negated: only a negation
+that opens the part and governs its verb counts ("or never made a
+complaint", "or did not make a complaint"). A negation anywhere else ("or
+made a complaint that was not resolved") qualifies something the candidates
+cannot say, so it gives None and the operator refuses.
 """
 
 import re
@@ -41,6 +47,28 @@ def question_parts(hint: Hint, question: str) -> tuple[str, str] | None:
     if question[start:end].lower() != OR:
         return None
     return question[:start], question[end:]
+
+
+GOVERNING_NEGATION = re.compile(
+    r"\s*(?:(?:who|that|which)\s+)?"
+    r"(?:never|(?:did|does|do|has|have|had)(?:\s+not|n['’]t))(?!\w)",
+    re.IGNORECASE,
+)
+"""A negation of the part's verb at its start: never, did not, hasn't..."""
+
+
+def branch_negation(text: str) -> bool | None:
+    """Return whether the part's verb is negated, or None if unclear.
+
+    "never made a complaint" -> True, "made a complaint" -> False, "made a
+    complaint that was not resolved" -> None: a negation that does not open
+    the part may qualify anything, so the branch cannot be read.
+    """
+    governing = GOVERNING_NEGATION.match(text)
+    rest = text[governing.end() :] if governing else text
+    if is_negated(rest):
+        return None
+    return governing is not None
 
 
 def is_negated(text: str) -> bool:

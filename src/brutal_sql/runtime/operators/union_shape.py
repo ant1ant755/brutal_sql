@@ -107,6 +107,8 @@ def _root_table(
 
 def _selects_root_rows(root: EntityNode, candidate: Candidate, line: str) -> bool:
     """Return True if every output is a root column and the key is among them."""
+    # "table.column": a name with another dot gives a column that is not a
+    # root attribute, so it is refused, never misread.
     columns = [name.partition(".") for name in candidate.output_columns]
     attributes = {attribute.name for attribute in root.attributes}
     if any(

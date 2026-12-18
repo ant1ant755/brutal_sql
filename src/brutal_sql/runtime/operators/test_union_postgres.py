@@ -87,8 +87,8 @@ def test_union_pairs_finds_the_pair_among_the_top_candidates(
     ranked = [
         candidates[INNER_ORDERS],
         candidates[SEMI_COMPLAINTS],
-        candidates[LEFT_COMPLAINTS],
         candidates[SEMI_ORDERS],
+        candidates[LEFT_COMPLAINTS],
     ]
     hint = next(h for h in read_hints(QUESTION) if h.operator == "union")
     pairs = union_pairs(UnionOperator(graph), ranked, hint, QUESTION)
