@@ -9,7 +9,8 @@ a wrong answer is not. Each question must apply to at least one candidate,
 its hand-written answer must hold a value that is not NULL (so an operator
 giving NULL everywhere cannot pass), and a tree of three or more tables
 must be checked row by row. A date gap is never filtered (the day-gap
-filter is ANT-122), so only a running total carries a filter here.
+filter is ANT-122): "more than 30 days ..." passes its value and must give
+the plain gap; only a running total carries a filter here.
 """
 
 from collections.abc import Iterator
@@ -39,6 +40,10 @@ ITEMS = f"FROM {S}.order_items i JOIN {S}.orders o ON o.id = i.order_id"
 HAND_WRITTEN = {
     "orders with time since previous order per customer": ("orders", GAP_BY_CUSTOMER),
     "days between each order and the customer's previous order": (
+        "orders",
+        GAP_BY_CUSTOMER,
+    ),
+    "orders with more than 30 days since previous order per customer": (
         "orders",
         GAP_BY_CUSTOMER,
     ),

@@ -87,8 +87,14 @@ def table_named_after(graph: Graph, question: str, end: int) -> str | None:
 
 def table_names(table: str) -> tuple[str, ...]:
     """Return a table's readable name and its singular: "order items",
-    "order item"."""
+    "order item"; one name when both are the same ("staff").
+
+    Raises ValueError if table has no readable word ("_"), and what
+    readable_name raises for a blank or non-string table.
+    """
     words = readable_name(table).lower().split()
+    if not words:
+        raise ValueError(f"table name {table!r} has no readable word")
     single = " ".join(words[:-1] + [singular(words[-1])])
     return tuple(dict.fromkeys((" ".join(words), single)))
 

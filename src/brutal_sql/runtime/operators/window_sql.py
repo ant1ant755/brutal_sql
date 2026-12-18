@@ -25,7 +25,8 @@ The three window values:
 Rows are ordered by the date, NULLs last, then by the row table's primary
 key, so tied dates always give the same order. A row with a NULL partition
 belongs to no group and a row with a NULL date has no place in the order:
-both keep their row, with a NULL value.
+both keep their row, with a NULL value. This differs from a bare PARTITION
+BY, which would put all NULL keys in one group of their own.
 
 The result is always wrapped, so no later WHERE can change the rows the
 window reads; a filter on a running total or a change goes in the outer

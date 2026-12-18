@@ -158,7 +158,8 @@ def test_n_days_since_previous_order_gets_the_plain_gap() -> None:
     assert windowed.sql_template == plain_gap.sql_template
     assert "WHERE" not in windowed.sql_template and "30" not in windowed.sentence
     assert values == {}
-    assert not OPERATOR.applies_to(ORDERS, window_parameters(question, True))
+    given_value = OPERATOR.apply_with_values(ORDERS, window_parameters(question, True))
+    assert given_value == (windowed, {})
 
 
 def test_a_running_total_filter_follows_the_window_words() -> None:

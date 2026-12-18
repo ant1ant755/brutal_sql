@@ -25,8 +25,10 @@ more than 10"): the value is bound to a new value slot, never written into
 the SQL. A value that is not a filter on the window value
 (window_filter.is_window_filter) means the operator does not apply; call it
 without "value" for the unfiltered version. A date gap is never filtered:
-"more than 30 days since previous order" gets only the plain gap, without
-"value" (the day-gap filter is ANT-122).
+a number of days given as its "value" is left out, so "more than 30 days
+since previous order" gets the plain gap with or without "value" (the
+day-gap filter is ANT-122). Any other value on a date gap ("total amount
+more than 30") still means the operator does not apply.
 
 Which columns, and where the operator applies, is in window_columns.py;
 the SQL is in window_sql.py. The result is always wrapped, so nothing is
@@ -55,7 +57,7 @@ from brutal_sql.runtime.operators.window_columns import (
     WindowRequest,
     choose_window,
 )
-from brutal_sql.runtime.operators.window_filter import is_window_filter
+from brutal_sql.runtime.operators.window_filter import is_day_count, is_window_filter
 from brutal_sql.runtime.operators.window_sql import (
     KINDS,
     RUNNING_TOTAL,
@@ -100,7 +102,7 @@ class WindowOperator(Operator):
             raise OperatorError(
                 f"operator {WINDOW!r} does not apply to {candidate.candidate_id!r}"
             )
-        value = parameters.get("value")
+        value = _filter_value(choice, read_window_request(parameters))
         if value is None:
             return _rewrite(candidate, choice, None, window_phrase(choice))
         slot = window_slot(
@@ -117,12 +119,22 @@ class WindowOperator(Operator):
         if request is None:
             return None
         choice = choose_window(self._graph, candidate, request)
-        if choice is None or request.value is None:
+        if choice is None or _filter_value(choice, request) is None:
             return choice
         fits = is_window_filter(
             self._graph, request.question, request.value, request.hint, choice.target
         )
         return choice if fits else None
+
+
+def _filter_value(choice: WindowChoice, request: WindowRequest | None) -> Value | None:
+    """Return the request's value, or None if there is none or it is a number
+    of days on a date gap: that one is left out, as a date gap is never
+    filtered (ANT-122)."""
+    value = request.value if request is not None else None
+    if value is None or choice.target.role is not ColumnRole.DATE:
+        return value
+    return None if is_day_count(request.question, value) else value
 
 
 def _rewrite(

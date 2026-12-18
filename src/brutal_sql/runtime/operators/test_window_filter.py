@@ -4,13 +4,17 @@ from datetime import date, timedelta
 
 import pytest
 
+from brutal_sql.candidates import Candidate
 from brutal_sql.runtime import extract_values, read_hints
 from brutal_sql.runtime.hints import MatchedWords
 from brutal_sql.runtime.operators import is_window_filter
 from brutal_sql.runtime.operators.select_items import OutputItem
 from brutal_sql.runtime.operators.test_window import OPERATOR, ORDERS, shop_graph
 from brutal_sql.runtime.operators.test_window_words import AMOUNT, ORDERED_AT
-from brutal_sql.runtime.operators.window_filter import follows_window_words
+from brutal_sql.runtime.operators.window_filter import (
+    follows_window_words,
+    is_day_count,
+)
 from brutal_sql.runtime.value_model import DateRange, Value, ValueKind
 
 GRAPH = shop_graph()
@@ -85,6 +89,16 @@ def test_a_comparison_on_the_rows_own_measure_is_not_a_window_filter(
 )
 def test_a_number_beside_a_date_gap_is_not_a_filter(question: str) -> None:
     assert not fits(question, ORDERED_AT)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "orders with time since previous order more than 30",
+        "orders with time since previous order and total amount more than 30",
+    ],
+)
+def test_a_number_not_in_days_beside_a_date_gap_does_not_apply(question: str) -> None:
     assert not applies(question)
 
 
@@ -122,22 +136,49 @@ DAY_GAP_QUESTIONS = [
 """Questions with "N days": the day-gap filter is not built (ANT-122)."""
 
 
-@pytest.mark.parametrize("question", DAY_GAP_QUESTIONS)
-def test_n_days_is_never_a_filter_on_a_date_gap(question: str) -> None:
-    assert not fits(question, ORDERED_AT)
-    assert not applies(question)
-
-
-@pytest.mark.parametrize("question", DAY_GAP_QUESTIONS)
-def test_n_days_without_a_value_adds_no_filter_and_no_bound_value(
-    question: str,
-) -> None:
+def plain_gap(question: str, with_value: bool) -> tuple[Candidate, dict] | None:
+    """Return the window on ORDERS and its bound values, None if it does not
+    apply; with_value passes the question's number as "value"."""
     hint = next(h for h in read_hints(question) if h.operator == "window")
-    parameters = {"hint": hint, "question": question}
+    parameters: dict = {"hint": hint, "question": question}
+    if with_value:
+        parameters["value"] = extract_values(question, GRAPH)[0]
     if not OPERATOR.applies_to(ORDERS, parameters):
-        return  # "previous holiday" may stop applying in ANT-122; no filter either way
-    windowed, values = OPERATOR.apply_with_values(ORDERS, parameters)
+        return None
+    return OPERATOR.apply_with_values(ORDERS, parameters)
+
+
+@pytest.mark.parametrize("question", DAY_GAP_QUESTIONS)
+@pytest.mark.parametrize("with_value", [True, False])
+def test_n_days_adds_no_filter_and_no_bound_value(
+    question: str, with_value: bool
+) -> None:
+    assert not fits(question, ORDERED_AT)
+    applied = plain_gap(question, with_value)
+    if "holiday" not in question:  # which table "previous holiday" names: ANT-122
+        assert applied is not None
+    if applied is None:
+        return
+    windowed, values = applied
     assert "WHERE" not in windowed.sql_template
     assert values == {}
     assert windowed.value_slots == ORDERS.value_slots
     assert windowed.candidate_id.endswith("+window:previous")
+
+
+def test_n_days_with_or_without_a_value_gives_the_same_plain_gap() -> None:
+    question = DAY_GAP_QUESTIONS[0]
+    with_value, without_value = plain_gap(question, True), plain_gap(question, False)
+    assert with_value[0].sql_template == without_value[0].sql_template
+    assert with_value[0].sentence == without_value[0].sentence
+
+
+def test_is_day_count_needs_a_number_followed_by_days() -> None:
+    question = "orders with more than 30 days since previous order"
+    assert is_day_count(question, extract_values(question, GRAPH)[0])
+    plain_number = f"{RUNNING} is more than 10"
+    assert not is_day_count(plain_number, extract_values(plain_number, GRAPH)[0])
+    words = MatchedWords("30", question.index("30"), question.index("30") + 2)
+    day = date(2026, 1, 1)
+    dates = Value(ValueKind.DATE, DateRange(day, day + timedelta(days=1)), words)
+    assert not is_day_count(question, dates)

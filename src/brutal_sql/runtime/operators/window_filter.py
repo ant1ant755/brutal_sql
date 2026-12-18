@@ -11,7 +11,8 @@ total amount.
 
 A date gap is never filtered, and a number followed by "days" is never a
 filter: "more than 30 days since previous order" gets the plain gap (the
-day-gap filter is ANT-122). The value needs comparison words ("more
+day-gap filter is ANT-122; the operator leaves such a value out,
+is_day_count). The value needs comparison words ("more
 than"); a bare number is never a filter.
 """
 
@@ -44,10 +45,18 @@ def is_window_filter(
         return False
     if target.role is ColumnRole.DATE:
         return False
-    if DAYS_AFTER.match(question, value.words.end):
+    if is_day_count(question, value):
         return False
     start = min(value.words.start, value.comparison_words.start)
     return follows_window_words(graph, question, hint, target, start)
+
+
+def is_day_count(question: str, value: Value) -> bool:
+    """Return True if value is a number followed by "day(s)" in question:
+    "more than 30 days"."""
+    if value.kind is not ValueKind.NUMBER:
+        return False
+    return DAYS_AFTER.match(question, value.words.end) is not None
 
 
 def follows_window_words(

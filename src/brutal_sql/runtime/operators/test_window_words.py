@@ -1,5 +1,7 @@
 """Tests for the window operator's question-word helpers (ANT-103)."""
 
+import pytest
+
 from brutal_sql.graph import ColumnRole, TableColumn
 from brutal_sql.runtime import extract_values, read_hints
 from brutal_sql.runtime.hints import Hint, MatchedWords
@@ -16,6 +18,7 @@ from brutal_sql.runtime.operators.window_words import (
     table_named_after,
     table_names,
 )
+from brutal_sql.sentences.errors import SkeletonSentenceError
 
 GRAPH = shop_graph()
 AMOUNT = OutputItem(
@@ -111,3 +114,25 @@ def test_possessive_previous_gives_a_partition() -> None:
     assert hint.words == (MatchedWords("their customer’s last", 28, 49),)
     assert possessive_window_hint("orders per customer") is None
     assert possessive_window_hint(42) is None
+
+
+def test_blank_words_with_no_words_leaves_the_question_as_it_is() -> None:
+    question = "orders with time since previous order"
+    assert blank_words(question, []) == question
+    assert blank_words("", []) == ""
+    edge = MatchedWords("orders", 0, 6)
+    assert blank_words(question, [edge, edge]) == " " * 6 + question[6:]
+
+
+def test_table_names_gives_one_name_when_singular_is_the_same() -> None:
+    assert table_names("orders") == ("orders", "order")
+    assert table_names("staff") == ("staff",)
+    assert table_names("Order_Items") == ("order items", "order item")
+
+
+def test_table_names_refuses_a_name_with_no_readable_word() -> None:
+    with pytest.raises(ValueError, match="no readable word"):
+        table_names("_")
+    for blank in ("", "   "):
+        with pytest.raises(SkeletonSentenceError, match="non-blank"):
+            table_names(blank)

@@ -18,8 +18,10 @@ own JOIN lines (window_rows.rows_are_table_rows), not from the graph alone.
   those words must be the row table: "time since previous complaint" never
   measures orders.
 * The order column: a date of the output, on the row table for a date gap.
-  The date the question names nearest the hint, else the only one; two
-  unnamed dates do not apply, and neither does a candidate with no date.
+  For a measure, any table's date (order items by their order's date), but
+  of two unnamed dates the row table's own wins. The date the question
+  names nearest the hint, else the only one; two unnamed dates otherwise
+  do not apply, and neither does a candidate with no date.
 * The partition: optional, from the "per / each" word; a key or category
   output column, not on the nullable side of a LEFT JOIN, not the target or
   the order column, and never groups of one row.
@@ -126,7 +128,7 @@ def choose_window(
     sql = candidate.sql_template
     if row_table is None or not rows_are_table_rows(graph, sql, row_table):
         return None
-    order = _choose_order(items, request, row_table if measure is None else None)
+    order = _choose_window_order(items, request, row_table, measure)
     keys = _row_keys(graph, row_table)
     if order is None or keys is None:
         return None
@@ -191,6 +193,20 @@ def _named_date_table(items: list[OutputItem], request: WindowRequest) -> str | 
     """Return the table of the date the question names nearest the hint."""
     order = _choose_order(items, request, None)
     return order.column.table if order is not None else None
+
+
+def _choose_window_order(
+    items: list[OutputItem],
+    request: WindowRequest,
+    row_table: str,
+    measure: OutputItem | None,
+) -> OutputItem | None:
+    """Return the date to order by: on the row table for a date gap; for a
+    measure, the date named or the only date, else the row table's own."""
+    own = _choose_order(items, request, row_table)
+    if measure is None:
+        return own
+    return _choose_order(items, request, None) or own
 
 
 def _choose_order(

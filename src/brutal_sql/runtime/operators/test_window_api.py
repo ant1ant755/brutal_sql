@@ -5,6 +5,8 @@ import dataclasses
 
 import pytest
 
+from brutal_sql.candidates import Candidate
+from brutal_sql.graph import ColumnRole, EntityAttribute
 from brutal_sql.runtime import extract_values, read_hints
 from brutal_sql.runtime.hints import Hint
 from brutal_sql.runtime.operator import OperatorError
@@ -16,9 +18,11 @@ from brutal_sql.runtime.operators import (
 )
 from brutal_sql.runtime.operators.test_window import (
     FROM,
+    JOIN_CUSTOMER,
     ORDERS,
     PER_CUSTOMER,
     make_hint,
+    plain,
     shop_graph,
 )
 
@@ -107,3 +111,27 @@ def test_window_phrase_adds_the_filter_of_a_running_total() -> None:
         "with running total of total amount per customer, greater than 10"
     )
     assert "10" not in window_phrase(choice)
+
+
+def orders_with_customer(*columns: str) -> Candidate:
+    """Return orders joined to customer, selecting columns."""
+    return plain(columns, FROM["orders"], JOIN_CUSTOMER)
+
+
+def test_a_measure_is_ordered_by_a_date_of_its_own_table_first() -> None:
+    graph = shop_graph()
+    customer = next(node for node in graph.nodes if node.name == "customer")
+    signed_up = EntityAttribute("signed_up_at", "signed_up_at", ColumnRole.DATE)
+    customer.attributes.append(signed_up)
+    running = request("orders with running total of total amount")
+    both = orders_with_customer(
+        "orders.id", "customer.signed_up_at", "orders.ordered_at", "orders.total_amount"
+    )
+    assert choose_window(graph, both, running).order.name == "orders.ordered_at"
+    parent_only = orders_with_customer(
+        "orders.id", "customer.signed_up_at", "orders.total_amount"
+    )
+    order = choose_window(graph, parent_only, running).order
+    assert order.name == "customer.signed_up_at"
+    named = request("orders with running total of total amount by signed up at")
+    assert choose_window(graph, both, named).order.name == "customer.signed_up_at"

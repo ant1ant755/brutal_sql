@@ -164,7 +164,8 @@ def test_more_than_30_days_since_previous_order_keeps_every_order(
     orders = table_candidate("joins_shop", "orders", SHOP_COLUMNS)
     question = "orders with more than 30 days since previous order per customer"
     hint = next(h for h in read_hints(question) if h.operator == "window")
-    parameters = {"hint": hint, "question": question}
+    value = extract_values(question, shop_graph)[0]
+    parameters = {"hint": hint, "question": question, "value": value}
     windowed, bound = WindowOperator(shop_graph).apply_with_values(orders, parameters)
     filled = fill_candidate(windowed, values=bound)
     rows = shop.exec_driver_sql(filled.sql, filled.parameters).fetchall()
