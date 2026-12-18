@@ -101,6 +101,17 @@ from brutal_sql.runtime.operators.top_n_per_group import (
     TopNPerGroupOperator,
     group_phrase,
 )
+from brutal_sql.runtime.operators.union import (
+    UnionOperator,
+    union_pairs,
+    union_sentence,
+)
+from brutal_sql.runtime.operators.union_shape import UnionShape, union_shape
+from brutal_sql.runtime.operators.union_words import (
+    is_negated,
+    named_tables,
+    question_parts,
+)
 from brutal_sql.runtime.operators.where import WhereOperator
 from brutal_sql.runtime.operators.where_binding import bind_open_slot, has_open_slot
 from brutal_sql.runtime.operators.where_columns import (
@@ -192,6 +203,14 @@ __all__ = [
     "ratio_expression",
     "ratio_phrase",
     "wants_percent",
+    "UnionOperator",
+    "UnionShape",
+    "is_negated",
+    "named_tables",
+    "question_parts",
+    "union_pairs",
+    "union_sentence",
+    "union_shape",
     "WhereFilter",
     "WindowChoice",
     "WindowOperator",
