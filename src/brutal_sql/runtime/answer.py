@@ -1,0 +1,144 @@
+"""Re-score the pipeline's versions and choose the answer (M5.15).
+
+The operator pipeline (M5.14) turns the retrieved matches of a question into
+versions, each a runnable candidate whose sentence says what its SQL does.
+score_versions embeds every version's sentence with the encoder the index
+was built with (through the M3.09 cache, so a sentence is embedded once) and
+scores it against the question with the same cosine retrieval uses. The
+best version comes first; on equal scores the version with fewer operators
+wins (AGG fill not counted), then the better-ranked retrieved match, then
+the order the pipeline made them in.
+
+choose_version gives the chosen version's runnable SQL, with every value a
+bound parameter (never pasted into the SQL), and its explanation trail
+(answer_trail.py). Running the SQL is the read-only runner's job
+(db.read_only_query).
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from brutal_sql.candidates import fill_candidate
+from brutal_sql.runtime.answer_trail import Trail, build_trail
+from brutal_sql.runtime.pipeline_model import Version
+from brutal_sql.scoring import (
+    EmbeddingCache,
+    SentenceEncoder,
+    cosine_scores,
+    embed_sentences,
+)
+from brutal_sql.sql import FilledQuery
+
+
+class AnswerError(ValueError):
+    """Raised for input that cannot be re-scored or chosen from.
+
+    No message repeats the question or a bound value.
+    """
+
+
+@dataclass(frozen=True)
+class ScoredVersion:
+    """A version and the cosine score (-1 to 1) of its sentence."""
+
+    version: Version
+    score: float
+
+    @property
+    def sentence(self) -> str:
+        """Return the version's sentence: what its SQL does."""
+        return self.version.candidate.sentence
+
+
+@dataclass(frozen=True)
+class ChosenVersion:
+    """The chosen version: its score, its runnable SQL and its trail.
+
+    query holds SQL with placeholders and the values to bind; the values
+    are never written into query.sql.
+    """
+
+    version: Version
+    score: float
+    query: FilledQuery
+    trail: Trail
+
+
+def score_versions(
+    question: str,
+    versions: Sequence[Version],
+    *,
+    encoder: SentenceEncoder,
+    cache: EmbeddingCache | None = None,
+) -> list[ScoredVersion]:
+    """Return every version with its score against question, best first.
+
+    Equal scores: fewer operators first, then the better base rank, then
+    the given order. No versions give []. Raises AnswerError if question is
+    not non-blank text or versions is not a sequence of runnable Versions;
+    EmbeddingError if the encoder or cache is wrong or fails.
+    """
+    _require_question(question)
+    _require_versions(versions)
+    if not versions:
+        return []
+    sentences = [question, *(version.candidate.sentence for version in versions)]
+    vectors = embed_sentences(sentences, encoder, cache)
+    scores = cosine_scores(vectors[1:], vectors[0])
+    scored = [
+        ScoredVersion(version, float(score)) for version, score in zip(versions, scores)
+    ]
+    order = sorted(range(len(scored)), key=lambda index: _rank_key(scored, index))
+    return [scored[index] for index in order]
+
+
+def _rank_key(scored: list[ScoredVersion], index: int) -> tuple[float, int, int, int]:
+    """Sort key: higher score, fewer operators, better base rank, given order."""
+    version = scored[index].version
+    return (-scored[index].score, version.operator_count, version.base.rank, index)
+
+
+def choose_version(scored: Sequence[ScoredVersion]) -> ChosenVersion | None:
+    """Return the first (best) scored version with its SQL and trail.
+
+    scored comes best first, as score_versions returns it; an empty list
+    gives None, since there is nothing to answer with. Raises AnswerError
+    if scored is not a sequence of ScoredVersions.
+    """
+    if not isinstance(scored, Sequence) or not all(
+        isinstance(item, ScoredVersion) for item in scored
+    ):
+        raise AnswerError("scored must be a sequence of ScoredVersion")
+    if not scored:
+        return None
+    best = scored[0]
+    query = final_query(best.version)
+    return ChosenVersion(
+        best.version, best.score, query, build_trail(best.version, best.score)
+    )
+
+
+def final_query(version: Version) -> FilledQuery:
+    """Return the version's runnable SQL, its values as bound parameters.
+
+    Raises AnswerError if version is not a runnable Version; SqlBuildError
+    if a bound value does not fit its slot.
+    """
+    if not isinstance(version, Version) or not version.is_runnable:
+        raise AnswerError("only a runnable Version has a final query")
+    return fill_candidate(version.candidate, values=dict(version.bound_values))
+
+
+def _require_question(question: object) -> None:
+    if not isinstance(question, str) or not question.strip():
+        raise AnswerError("the question must be a non-empty string")
+
+
+def _require_versions(versions: object) -> None:
+    if not isinstance(versions, Sequence) or isinstance(versions, str):
+        raise AnswerError("versions must be a sequence of Version")
+    for version in versions:
+        if not isinstance(version, Version):
+            raise AnswerError(f"not a Version: {type(version).__name__}")
+        if not version.is_runnable:
+            raise AnswerError("every version to score must be runnable")
