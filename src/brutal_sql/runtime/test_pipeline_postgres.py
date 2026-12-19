@@ -121,9 +121,13 @@ def all_rows(connection: Connection, sql: str) -> list[tuple]:
     return sorted(connection.exec_driver_sql(sql).fetchall())
 
 
-def test_the_most_orders_gives_max_and_order_limit_versions(
+def test_the_most_orders_gives_the_order_by_limit_version(
     graph: Graph, candidates: dict[str, Candidate], connection: Connection
 ) -> None:
+    """DoD 3, ORDER BY + LIMIT half. The MAX-over-the-count reading ("= MAX"
+    on the grouped count) is deferred: compare_overall refuses aggregation
+    candidates, so it is tried and listed as not applicable. The AGG fill
+    MAX version below is MAX(total_amount) per customer, another question."""
     counted = candidates[f"{CUSTOMER_ORDERS}/g13/r:customer"]
     amounts = candidates[f"{CUSTOMER_ORDERS}/g14/r:customer"]
     versions = expand(graph, "the customer with the most orders", counted, amounts)
@@ -132,6 +136,8 @@ def test_the_most_orders_gives_max_and_order_limit_versions(
     assert ordered.steps[0].matched_text == ("the most",)
     assert run(connection, ordered) == all_rows(connection, COUNT_BY_NAME)
     assert all_rows(connection, COUNT_BY_NAME)[0][0] == "Alice"
+    bare = version_with([v for v in versions if v.base.candidate == counted])
+    assert "compare_overall" in bare.not_applicable
     maximum = next(v for v in versions if v.steps and v.steps[0].variant == "max")
     assert maximum.operators == ("agg_fill",)
     assert maximum.steps[0].matched_text == ("the most",)

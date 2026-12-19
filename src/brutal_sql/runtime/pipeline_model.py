@@ -140,29 +140,54 @@ def add_not_applicable(names: tuple[str, ...], name: str) -> tuple[str, ...]:
     return names if name in names else (*names, name)
 
 
-def first_distinct(sources: Iterable[Iterable[Version]], limit: int) -> list[Version]:
-    """Return the distinct versions of the sources, in order, up to limit.
+def strongest_distinct(
+    sources: Iterable[Iterable[Version]], limit: int
+) -> list[Version]:
+    """Return the distinct versions of the sources, at most limit of them.
 
-    When a further distinct version exists, the list is cut at limit and a
-    warning is logged (counts only).
+    Equal versions (same final SQL and bound values) are listed once, the
+    first kept. With more than limit, the most fully applied are kept
+    (strength_order) and a warning is logged (counts only). The kept
+    versions stay in the order they were generated.
     """
     kept: dict[tuple[str, str], Version] = {}
     for source in sources:
         for version in source:
-            key = version_key(version)
-            if key in kept:
-                continue
-            if len(kept) == limit:
-                logger.warning(
-                    "operator pipeline: more than %d versions; cut at the limit",
-                    limit,
-                )
-                return list(kept.values())
-            kept[key] = version
-    return list(kept.values())
+            kept.setdefault(version_key(version), version)
+    found = list(kept.values())
+    if len(found) <= limit:
+        return found
+    logger.warning(
+        "operator pipeline: %d versions, more than %d; the weakest are cut",
+        len(found),
+        limit,
+    )
+    strongest = set(strength_order(found)[:limit])
+    return [found[index] for index in sorted(strongest)]
+
+
+def strength_order(versions: list[Version]) -> list[int]:
+    """Return the indexes of versions, the most fully applied first.
+
+    More operators first, then the better-ranked first match, then the
+    order they were generated in.
+    """
+    return sorted(
+        range(len(versions)),
+        key=lambda index: (
+            -versions[index].operator_count,
+            -len(versions[index].steps),
+            versions[index].base.rank,
+            index,
+        ),
+    )
 
 
 def version_key(version: Version) -> tuple[str, str]:
-    """Return what makes two versions equal: candidate id and bound values."""
+    """Return what makes two versions equal: final SQL and bound values.
+
+    The candidate id is not enough: several operators write their reading
+    (a comparison, a function, a direction) into the SQL only.
+    """
     values = sorted((slot, repr(value)) for slot, value in version.bound_values.items())
-    return version.candidate.candidate_id, repr(values)
+    return version.candidate.sql_template, repr(values)

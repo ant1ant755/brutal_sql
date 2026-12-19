@@ -19,9 +19,18 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from brutal_sql.candidates import Candidate
+from brutal_sql.graph import Graph
 from brutal_sql.runtime.hints import Hint, MatchedWords
 from brutal_sql.runtime.operator import OperatorError, OperatorParameters
 from brutal_sql.runtime.operators.agg_fill import AggFillOperator, AggFillVersion
+from brutal_sql.runtime.operators.compare_group import CompareGroupOperator
+from brutal_sql.runtime.operators.compare_overall import CompareOverallOperator
+from brutal_sql.runtime.operators.order_limit import OrderLimitOperator
+from brutal_sql.runtime.operators.ratio import RatioOperator
+from brutal_sql.runtime.operators.top_n_per_group import TopNPerGroupOperator
+from brutal_sql.runtime.operators.union import UnionOperator
+from brutal_sql.runtime.operators.where import WhereOperator
+from brutal_sql.runtime.operators.window import WindowOperator
 from brutal_sql.runtime.pipeline_hints import value_words
 from brutal_sql.runtime.pipeline_model import (
     AGG_FILL,
@@ -212,3 +221,24 @@ def _overlaps_used(reading: Reading, version: Version) -> bool:
 def parameters_for(question: str, hints: Sequence[Hint]) -> Mapping[str, object]:
     """Return AGG fill's parameters: the question and its hints."""
     return {"question": question, "hints": list(hints)}
+
+
+OPERATOR_CLASSES = (
+    WhereOperator,
+    AggFillOperator,
+    TopNPerGroupOperator,
+    WindowOperator,
+    CompareGroupOperator,
+    OrderLimitOperator,
+    CompareOverallOperator,
+    RatioOperator,
+    UnionOperator,
+)
+
+
+def pipeline_registry(graph: Graph) -> OperatorRegistry:
+    """Return a registry with every runtime operator, in stage order."""
+    registry = OperatorRegistry()
+    for operator_class in OPERATOR_CLASSES:
+        registry.register(operator_class(graph))
+    return registry

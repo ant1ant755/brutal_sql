@@ -15,13 +15,24 @@ one version with it and one without, and an ambiguous hint ("the most":
 MAX, or ORDER BY + LIMIT 1) gives one version per meaning. Re-scoring
 (M5.15) picks the answer. A version has at most max_operators operators
 (AGG fill not counted); a question gets at most max_runtime_versions
-versions, and generation stops there with a logged warning.
+versions: beyond that the least applied are cut, with a logged warning.
 
 Only runnable versions are returned: every {aggN} filled, every value slot
 bound, and any ordering AGG fill passed on applied. Equal versions (same
-candidate id and bound values) are listed once. Versions come in a fixed
-order: by match rank, then stage, then where the hint is in the question;
-UNION versions, built from pairs of matches, come last.
+SQL and bound values) are listed once. Versions come in a fixed order: by
+match rank, then stage, then where the hint is in the question; UNION
+versions, built from pairs of matches, come last.
+
+Known limits:
+* Steps are listed in stage order, but compare_overall's condition goes
+  before an ORDER BY already there: the SQL compares, then limits.
+* compare_overall's AVG is over the whole table, not the rows a WHERE kept.
+* UNION pairs untouched matches only: "ordered or complained in 2026" is
+  not answered.
+* compare_group form 2 never combines with a WHERE value (ANT-101).
+* "= MAX" over a COUNT or AGG column of a grouped candidate is not built:
+  compare_overall refuses aggregation candidates.
+* ORDER BY + LIMIT after a window (ANT-121); a day-gap filter (ANT-122).
 """
 
 from collections.abc import Callable, Sequence
@@ -30,21 +41,13 @@ from dataclasses import dataclass
 from brutal_sql.graph import Graph
 from brutal_sql.runtime.hints import Hint
 from brutal_sql.runtime.operator import OperatorError
-from brutal_sql.runtime.operators.agg_fill import AggFillOperator
-from brutal_sql.runtime.operators.compare_group import CompareGroupOperator
-from brutal_sql.runtime.operators.compare_overall import CompareOverallOperator
-from brutal_sql.runtime.operators.order_limit import OrderLimitOperator
-from brutal_sql.runtime.operators.ratio import RatioOperator
-from brutal_sql.runtime.operators.top_n_per_group import TopNPerGroupOperator
 from brutal_sql.runtime.operators.union import UnionOperator, union_pairs
-from brutal_sql.runtime.operators.where import WhereOperator
-from brutal_sql.runtime.operators.window import WindowOperator
 from brutal_sql.runtime.pipeline_hints import stage_hints, where_steps, window_values
 from brutal_sql.runtime.pipeline_model import (
     PipelineLimits,
     Step,
     Version,
-    first_distinct,
+    strongest_distinct,
 )
 from brutal_sql.runtime.pipeline_steps import (
     AGG_FILL,
@@ -53,6 +56,7 @@ from brutal_sql.runtime.pipeline_steps import (
     StepRunner,
     hint_reading,
     parameters_for,
+    pipeline_registry,
     where_reading,
     window_readings,
 )
@@ -77,25 +81,6 @@ STAGES = (
     UNION,
 )
 """The operators in the order they are applied (rule 1)."""
-OPERATOR_CLASSES = (
-    WhereOperator,
-    AggFillOperator,
-    TopNPerGroupOperator,
-    WindowOperator,
-    CompareGroupOperator,
-    OrderLimitOperator,
-    CompareOverallOperator,
-    RatioOperator,
-    UnionOperator,
-)
-
-
-def pipeline_registry(graph: Graph) -> OperatorRegistry:
-    """Return a registry with every runtime operator, in stage order."""
-    registry = OperatorRegistry()
-    for operator_class in OPERATOR_CLASSES:
-        registry.register(operator_class(graph))
-    return registry
 
 
 @dataclass(frozen=True)
@@ -146,7 +131,7 @@ def expand_candidates(
     )
     found = (version for match in matches for version in _expand_match(plan, match))
     unions = _union_versions(plan, matches)
-    return first_distinct([found, unions], limits.max_runtime_versions)
+    return strongest_distinct([found, unions], limits.max_runtime_versions)
 
 
 def _expand_match(plan: _Plan, match: Match) -> list[Version]:

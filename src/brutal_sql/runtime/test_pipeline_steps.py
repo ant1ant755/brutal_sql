@@ -1,32 +1,44 @@
 """Tests for the pipeline's records and step helpers (ANT-105)."""
 
+import dataclasses
 from types import MappingProxyType
 
 import pytest
 
-from brutal_sql.runtime import extract_values, read_hints
+from brutal_sql.candidates import Candidate
+from brutal_sql.runtime import OperatorRegistry, extract_values, read_hints
 from brutal_sql.runtime.hints import MatchedWords
-from brutal_sql.runtime.operator import OperatorError
+from brutal_sql.runtime.operator import (
+    Operator,
+    OperatorError,
+    OperatorParameters,
+    Rewrite,
+)
 from brutal_sql.runtime.operators.agg_fill import AggFillVersion
 from brutal_sql.runtime.operators.test_where import (
     AGG_BY_STATUS,
     FULL_ORDERS,
+    ORDERS_FROM,
     SEMI_ORDERS,
     shop_graph,
 )
-from brutal_sql.runtime.pipeline import STAGES, pipeline_registry
+from brutal_sql.runtime.pipeline import STAGES, expand_candidates, pipeline_registry
 from brutal_sql.runtime.pipeline_hints import is_range_pair
 from brutal_sql.runtime.pipeline_model import (
+    PipelineLimits,
     Step,
     Version,
     add_not_applicable,
-    first_distinct,
     merge_values,
+    strength_order,
+    strongest_distinct,
     version_key,
 )
 from brutal_sql.runtime.pipeline_steps import (
+    StepRunner,
     agg_words,
     has_agg_slot,
+    parameters_for,
     unique_words,
     where_reading,
 )
@@ -76,12 +88,37 @@ def test_agg_fill_is_not_counted_and_steps_keep_their_words() -> None:
     assert steps[0].matched_text == ("the most",)
 
 
-def test_equal_versions_are_kept_once_and_the_limit_cuts() -> None:
+def test_equal_versions_are_kept_once() -> None:
     plain = Version(FULL_ORDERS, (MATCH,))
     other = Version(AGG_BY_STATUS, (MATCH,))
-    assert first_distinct([[plain, plain], [other]], 5) == [plain, other]
-    assert first_distinct([[plain, other]], 1) == [plain]
-    assert first_distinct([[plain, plain]], 1) == [plain]
+    assert strongest_distinct([[plain, plain], [other]], 5) == [plain, other]
+    assert strongest_distinct([[plain, plain]], 1) == [plain]
+
+
+def test_the_cut_keeps_the_most_applied_versions_in_their_order() -> None:
+    plain = Version(FULL_ORDERS, (MATCH,))
+    one = Version(
+        SEMI_ORDERS, (MATCH,), (Step("where", ()),), MappingProxyType({"value1": 1})
+    )
+    two = dataclasses.replace(one, steps=(Step("where", ()), Step("order_limit", ())))
+    two = dataclasses.replace(two, bound_values=MappingProxyType({"value1": 2}))
+    assert strength_order([plain, one, two]) == [2, 1, 0]
+    assert strongest_distinct([[plain, one, two]], 2) == [one, two]
+
+
+def test_a_better_ranked_match_wins_a_tie() -> None:
+    first = Version(FULL_ORDERS, (Match(FULL_ORDERS, 0.9, 1),))
+    second = Version(AGG_BY_STATUS, (Match(AGG_BY_STATUS, 0.8, 2),))
+    assert strongest_distinct([[second, first]], 1) == [first]
+
+
+def test_versions_with_the_same_id_but_different_sql_are_both_kept() -> None:
+    plain = Version(FULL_ORDERS, (MATCH,))
+    changed = dataclasses.replace(
+        FULL_ORDERS, sql_template=FULL_ORDERS.sql_template + "\nORDER BY 1"
+    )
+    other = Version(changed, (MATCH,))
+    assert strongest_distinct([[plain, other]], 5) == [plain, other]
 
 
 def test_version_key_tells_bound_values_apart() -> None:
@@ -121,3 +158,70 @@ def test_two_separate_comparisons_are_not_a_range() -> None:
     question = "orders with total amount at least 5 and discount at most 10"
     low, high = extract_values(question, GRAPH)
     assert not is_range_pair((low,), high)
+
+
+THREE_SLOTS = Candidate(
+    candidate_id="orders[]/g9/r:orders",
+    sentence="orders, aggregates of total amount and discount, by status.",
+    sql_template='SELECT "orders"."status", {agg1}("orders"."total_amount") AS "agg1", '
+    '{agg2}("orders"."discount") AS "agg2", {agg3}("orders"."total_amount") AS '
+    f'"agg3"\n{ORDERS_FROM}\nGROUP BY "orders"."status"',
+    slots=("agg1", "agg2", "agg3"),
+    tree_key="orders[]",
+    shape_id="orders[]/g9",
+    output_columns=("orders.status", "agg1", "agg2", "agg3"),
+)
+
+
+def test_fill_aggregates_fills_each_way_and_keeps_a_plain_candidate() -> None:
+    runner = StepRunner(pipeline_registry(GRAPH), PipelineLimits())
+    parameters = parameters_for("orders by status", [])
+    filled = runner.fill_aggregates(Version(AGG_BY_STATUS, (MATCH,)), parameters, [])
+    assert [version.steps[0].variant for version in filled] == [
+        "sum",
+        "avg",
+        "min",
+        "max",
+    ]
+    plain = Version(FULL_ORDERS, (MATCH,))
+    assert runner.fill_aggregates(plain, parameters, []) == [plain]
+
+
+def test_fill_aggregates_with_no_version_lists_agg_fill_not_applicable() -> None:
+    runner = StepRunner(pipeline_registry(GRAPH), PipelineLimits())
+    parameters = parameters_for("orders by status", [])
+    (kept,) = runner.fill_aggregates(Version(THREE_SLOTS, (MATCH,)), parameters, [])
+    assert kept.candidate == THREE_SLOTS
+    assert kept.not_applicable == ("agg_fill",)
+    assert not kept.is_runnable
+    found = [Match(THREE_SLOTS, 0.5, 1)]
+    assert expand_candidates("orders by status", found, [], [], graph=GRAPH) == []
+
+
+class NotAggFill(Operator):
+    """An operator registered under AGG fill's name by mistake."""
+
+    name = "agg_fill"
+
+    def applies_to(self, candidate: Candidate, parameters: OperatorParameters) -> bool:
+        """Never applies."""
+        return False
+
+    def rewrite(self, candidate: Candidate, parameters: OperatorParameters) -> Rewrite:
+        """Never called."""
+        raise OperatorError("not used")
+
+
+def test_fill_aggregates_refuses_an_agg_fill_that_is_not_agg_fill() -> None:
+    registry = OperatorRegistry()
+    registry.register(NotAggFill())
+    runner = StepRunner(registry, PipelineLimits())
+    with pytest.raises(OperatorError, match="AggFillOperator"):
+        runner.fill_aggregates(Version(AGG_BY_STATUS, (MATCH,)), {}, [])
+
+
+def test_parameters_for_passes_the_question_and_its_hints() -> None:
+    hints = read_hints("the most orders")
+    parameters = parameters_for("the most orders", hints)
+    assert parameters == {"question": "the most orders", "hints": hints}
+    assert parameters_for("orders", []) == {"question": "orders", "hints": []}

@@ -96,7 +96,7 @@ def test_one_phrase_never_drives_two_operators() -> None:
         assert len(spans) == len(set(spans))
 
 
-def test_the_most_gives_max_and_order_limit_versions() -> None:
+def test_the_most_gives_agg_fill_max_and_order_limit_versions() -> None:
     question = "the customer with the most orders"
     versions = expand(question, COUNT_BY_CUSTOMER, AGG_BY_CUSTOMER)
     ids = [version.candidate.candidate_id for version in versions]
@@ -154,12 +154,39 @@ def test_versions_are_cut_at_the_limit_with_a_warning(
         versions = expand(
             FILTER_AND_TOP_N, ORDERS, limits=PipelineLimits(max_runtime_versions=4)
         )
-    assert len(versions) == 4
-    assert [version.operators for version in versions][0] == ()
+    assert [version.operators for version in versions] == [
+        ("order_limit",),
+        ("top_n_per_group",),
+        ("where", "order_limit"),
+        ("where", "top_n_per_group"),
+    ]
     assert len(caplog.records) == 1
     message = caplog.records[0].getMessage()
-    assert "4" in message
+    assert "6 versions, more than 4" in message
     assert "latest" not in message and "customer" not in message
+
+
+def test_the_cut_drops_bare_versions_before_fully_applied_ones() -> None:
+    limits = PipelineLimits(max_runtime_versions=3)
+    versions = expand(FILTER_AND_TOP_N, ORDERS, AGG_BY_CUSTOMER, limits=limits)
+    assert {v.operators for v in versions} == {
+        ("where", "order_limit"),
+        ("where", "top_n_per_group"),
+        ("where", "agg_fill"),
+    }
+    assert [version.base.rank for version in versions] == [1, 1, 2]
+
+
+def test_both_readings_of_above_average_and_the_highest_are_kept() -> None:
+    question = "orders with total amount above average and the highest total amount"
+    versions = expand(question, ORDERS)
+    compared = [v for v in versions if v.operators == ("compare_overall",)]
+    conditions = sorted(v.candidate.sql_template.split("\n")[-1] for v in compared)
+    assert len(compared) == 2
+    assert '"total_amount" = (SELECT MAX(' in conditions[0]
+    assert '"total_amount" > (SELECT AVG(' in conditions[1]
+    ids = {version.candidate.candidate_id for version in compared}
+    assert len(ids) == 1
 
 
 def test_no_warning_at_or_under_the_limit(caplog: pytest.LogCaptureFixture) -> None:
