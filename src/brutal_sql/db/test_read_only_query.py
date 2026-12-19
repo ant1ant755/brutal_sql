@@ -7,9 +7,11 @@ import pytest
 from brutal_sql.db.connection_settings import ConnectionSettings
 from brutal_sql.db.read_only_query import (
     DEFAULT_STATEMENT_TIMEOUT_SECONDS,
+    QueryRows,
     QueryTimeoutError,
     ReadOnlyQueryError,
     ReadOnlyViolationError,
+    RefusedStatementError,
     run_read_only,
 )
 from brutal_sql.errors import ProcessingError
@@ -39,7 +41,9 @@ def test_refuses_parameters_that_are_not_a_mapping(parameters: object) -> None:
         run_read_only(NOWHERE, "SELECT 1", parameters)
 
 
-@pytest.mark.parametrize("timeout", [0, -1, math.nan, math.inf, True, "10", None])
+@pytest.mark.parametrize(
+    "timeout", [0, -1, 0.0009, math.nan, math.inf, True, "10", None]
+)
 def test_refuses_a_timeout_that_is_not_a_positive_number(timeout: object) -> None:
     with pytest.raises(
         ReadOnlyQueryError, match="timeout_seconds must be a positive number"
@@ -56,3 +60,28 @@ def test_refuses_a_row_limit_that_is_not_a_positive_int(row_limit: object) -> No
 def test_refuses_settings_that_are_not_connection_settings() -> None:
     with pytest.raises(ProcessingError, match="ConnectionSettings"):
         run_read_only("postgresql://somewhere", "SELECT 1")
+
+
+@pytest.mark.parametrize("role", ["", "  ", 5, b"reader"])
+def test_refuses_a_role_that_is_not_text(role: object) -> None:
+    with pytest.raises(ReadOnlyQueryError, match="role must be a non-empty string"):
+        run_read_only(NOWHERE, "SELECT 1", role=role)
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "COPY (SELECT 1) TO PROGRAM 'touch /tmp/ant106_never'",
+        "COPY (SELECT 1) TO '/tmp/ant106_never.csv'",
+        "/* x */ COPY (SELECT 1) TO PROGRAM 'touch /tmp/ant106_never'",
+        "SELECT 1; DELETE FROM joins_shop.complaints",
+    ],
+)
+def test_a_refused_statement_never_reaches_a_connection(sql: str) -> None:
+    """NOWHERE cannot be reached: a connection attempt would fail differently."""
+    with pytest.raises(RefusedStatementError):
+        run_read_only(NOWHERE, sql)
+
+
+def test_rows_are_not_truncated_by_default() -> None:
+    assert QueryRows(("id",), ((1,),)).truncated is False

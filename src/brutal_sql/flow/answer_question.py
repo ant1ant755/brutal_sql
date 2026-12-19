@@ -150,10 +150,12 @@ def answer_with_operators(
     """Answer question: retrieval, then the operator pipeline, then re-scoring.
 
     The status is answer's (the best match against min_score), and
-    CANNOT_ANSWER when no version is runnable. A CANNOT_ANSWER Answer has
-    no chosen version, so no SQL to run; its scored versions are kept as
-    hints. limits defaults to
-    PipelineLimits(). Raises ProcessingError (with the cause chained) for
+    CANNOT_ANSWER when no version is runnable or the best version left out
+    an operator the question asked for (its not_applicable): its SQL would
+    answer another question, so it is never "answered". A CANNOT_ANSWER
+    Answer has no chosen version, so no SQL to
+    run; its scored versions are kept as hints (ANT-107). limits defaults
+    to PipelineLimits(). Raises ProcessingError (with the cause chained) for
     every input answer refuses, a limits that is not PipelineLimits, and a
     question the operators or the encoder cannot handle.
     """
@@ -172,11 +174,15 @@ def answer_with_operators(
         raise ProcessingError(
             f"cannot apply the operators on schema {prepared.schema!r}: {error}"
         ) from error
-    status = retrieved.status if chosen else CANNOT_ANSWER
-    if status == CANNOT_ANSWER:
-        chosen = None
+    status = retrieved.status if _applies_all(chosen) else CANNOT_ANSWER
+    chosen = chosen if status == ANSWERED else None
     _log_choice(prepared.schema, chosen, len(scored), status)
     return Answer(status, retrieved.matches, chosen, tuple(scored))
+
+
+def _applies_all(chosen: ChosenVersion | None) -> bool:
+    """True when there is a chosen version and it applied every asked operator."""
+    return chosen is not None and not chosen.version.not_applicable
 
 
 def _scored_versions(

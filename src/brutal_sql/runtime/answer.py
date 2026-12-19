@@ -9,9 +9,9 @@ best version comes first; on equal scores the version with fewer operators
 wins (AGG fill not counted), then the better-ranked retrieved match, then
 the order the pipeline made them in.
 
-choose_version gives the chosen version's runnable SQL, with every value a
-bound parameter (never pasted into the SQL), and its explanation trail
-(answer_trail.py). Running the SQL is the read-only runner's job
+choose_version gives the chosen version's runnable SQL,
+with every value a bound parameter (never pasted into the SQL), and its
+explanation trail (answer_trail.py). Running the SQL is the read-only runner's job
 (db.read_only_query).
 """
 
@@ -105,10 +105,7 @@ def choose_version(scored: Sequence[ScoredVersion]) -> ChosenVersion | None:
     gives None, since there is nothing to answer with. Raises AnswerError
     if scored is not a sequence of ScoredVersions.
     """
-    if not isinstance(scored, Sequence) or not all(
-        isinstance(item, ScoredVersion) for item in scored
-    ):
-        raise AnswerError("scored must be a sequence of ScoredVersion")
+    _require_scored(scored)
     if not scored:
         return None
     best = scored[0]
@@ -127,6 +124,13 @@ def final_query(version: Version) -> FilledQuery:
     if not isinstance(version, Version) or not version.is_runnable:
         raise AnswerError("only a runnable Version has a final query")
     return fill_candidate(version.candidate, values=dict(version.bound_values))
+
+
+def _require_scored(scored: object) -> None:
+    if not isinstance(scored, Sequence) or not all(
+        isinstance(item, ScoredVersion) for item in scored
+    ):
+        raise AnswerError("scored must be a sequence of ScoredVersion")
 
 
 def _require_question(question: object) -> None:

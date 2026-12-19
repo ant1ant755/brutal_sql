@@ -24,7 +24,7 @@ from brutal_sql.flow.answer_question import (
 )
 from brutal_sql.flow.test_answer_question import NOWHERE, PREPARED
 from brutal_sql.runtime.operator import OperatorError
-from brutal_sql.runtime.pipeline_model import PipelineLimits
+from brutal_sql.runtime.pipeline_model import PipelineLimits, Version
 from brutal_sql.scoring.test_embedder import FakeEncoder
 from brutal_sql.scoring.test_index import CANDIDATES
 
@@ -141,3 +141,17 @@ def test_the_choice_is_logged_without_the_question(
 def test_an_answer_without_operators_has_no_chosen_version() -> None:
     plain = Answer(ANSWERED, [])
     assert plain.chosen is None and plain.versions == () and plain.final_score is None
+
+
+def test_a_version_that_left_out_an_asked_operator_is_not_answered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def left_out_where(question: str, matches: list, *args: object, **kwargs: object):
+        base = matches[0]
+        return [Version(base.candidate, (base,), not_applicable=("where",))]
+
+    monkeypatch.setattr(module, "expand_candidates", left_out_where)
+    result = answer_with_operators(PREPARED, QUESTION, 3, min_score=0.0)
+    assert result.status == CANNOT_ANSWER
+    assert result.chosen is None
+    assert result.versions[0].version.not_applicable == ("where",)
