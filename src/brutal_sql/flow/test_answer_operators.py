@@ -51,10 +51,12 @@ def test_status_and_matches_are_those_of_retrieval() -> None:
     assert result.best_score == plain.best_score
 
 
-def test_below_min_score_stays_cannot_answer_with_its_versions() -> None:
+def test_below_min_score_cannot_answer_has_no_sql_but_keeps_its_versions() -> None:
     result = answer_with_operators(PREPARED, "what is the weather", 3, min_score=0.99)
     assert result.status == CANNOT_ANSWER
-    assert result.chosen is not None, "the closest version is kept as a hint"
+    assert result.chosen is None, "a refused question must not carry SQL to run"
+    assert result.final_score is None
+    assert result.versions, "the scored versions are kept as hints"
 
 
 def test_no_runnable_version_cannot_answer_and_has_no_sql(

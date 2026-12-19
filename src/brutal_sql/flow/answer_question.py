@@ -150,7 +150,9 @@ def answer_with_operators(
     """Answer question: retrieval, then the operator pipeline, then re-scoring.
 
     The status is answer's (the best match against min_score), and
-    CANNOT_ANSWER when no version is runnable. limits defaults to
+    CANNOT_ANSWER when no version is runnable. A CANNOT_ANSWER Answer has
+    no chosen version, so no SQL to run; its scored versions are kept as
+    hints. limits defaults to
     PipelineLimits(). Raises ProcessingError (with the cause chained) for
     every input answer refuses, a limits that is not PipelineLimits, and a
     question the operators or the encoder cannot handle.
@@ -171,6 +173,8 @@ def answer_with_operators(
             f"cannot apply the operators on schema {prepared.schema!r}: {error}"
         ) from error
     status = retrieved.status if chosen else CANNOT_ANSWER
+    if status == CANNOT_ANSWER:
+        chosen = None
     _log_choice(prepared.schema, chosen, len(scored), status)
     return Answer(status, retrieved.matches, chosen, tuple(scored))
 
@@ -197,7 +201,7 @@ def _log_choice(
 ) -> None:
     """Log the chosen version's operators and score (no question or value)."""
     if chosen is None:
-        logger.info("Schema %r: no runnable version, status %s", schema, status)
+        logger.info("Schema %r: no version chosen, status %s", schema, status)
         return
     logger.info(
         "Schema %r: chose a version with operators %s from %d, score %.4f",
