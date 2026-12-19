@@ -4,6 +4,9 @@ Reads the same keys as .env.example: POSTGRES_HOST (default 127.0.0.1),
 POSTGRES_PORT (default 5432), POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD.
 A value set in the environment wins over the .env file. Errors name only the
 missing key, never a value.
+
+BRUTAL_SQL_READ_ONLY_ROLE is optional: the database role generated SQL runs
+as (SET LOCAL ROLE, see read_only_query.py). Unset, it runs as POSTGRES_USER.
 """
 
 import os
@@ -16,6 +19,7 @@ DEFAULT_ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = "5432"
 REQUIRED_KEYS = ("POSTGRES_DB", "POSTGRES_USER", "POSTGRES_PASSWORD")
+READ_ONLY_ROLE_KEY = "BRUTAL_SQL_READ_ONLY_ROLE"
 
 
 def read_env_file(path: Path) -> dict[str, str]:
@@ -61,3 +65,15 @@ def connection_settings_from_environment(
         username=value_of("POSTGRES_USER"),
         password=value_of("POSTGRES_PASSWORD"),
     )
+
+
+def read_only_role_from_environment(env_file: Path = DEFAULT_ENV_FILE) -> str | None:
+    """Return BRUTAL_SQL_READ_ONLY_ROLE from the environment, else env_file.
+
+    Unset or blank gives None: generated SQL then runs as the connecting
+    user.
+    """
+    value = os.environ.get(READ_ONLY_ROLE_KEY) or read_env_file(env_file).get(
+        READ_ONLY_ROLE_KEY
+    )
+    return value.strip() or None if value else None

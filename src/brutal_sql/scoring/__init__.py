@@ -19,6 +19,7 @@ from brutal_sql.scoring.retrieve import (
     DEFAULT_TOP_K,
     Match,
     check_question,
+    cosine_scores,
     retrieve,
 )
 from brutal_sql.scoring.threshold import (
@@ -47,6 +48,7 @@ __all__ = [
     "DEFAULT_TOP_K",
     "Match",
     "check_question",
+    "cosine_scores",
     "retrieve",
     "DEFAULT_MIN_SCORE",
     "check_min_score",
