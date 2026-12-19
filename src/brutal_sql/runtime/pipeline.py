@@ -31,7 +31,7 @@ Known limits:
   not answered.
 * compare_group form 2 never combines with a WHERE value (ANT-101).
 * "= MAX" over a COUNT or AGG column of a grouped candidate is not built:
-  compare_overall refuses aggregation candidates.
+  compare_overall refuses aggregation candidates (ANT-124).
 * ORDER BY + LIMIT after a window (ANT-121); a day-gap filter (ANT-122).
 """
 

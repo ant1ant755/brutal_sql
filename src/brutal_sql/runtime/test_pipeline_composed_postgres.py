@@ -8,7 +8,8 @@ inside a transaction that is rolled back, so each filter and limit cuts
 something:
 
 * orders 10 (7.00), 11 (7.50), 12 (0.00), 14 (9.00), 15 (2.00), 16 (8.00);
-  the average total amount is 5.58;
+  the average total amount is 5.58; Alice's orders sum to 25.50, Carol's
+  to 8.00 and Bob has none;
 * order items 100 to 104: unit price above 2 only for product 2 (101, 103,
   104); the average quantity is 2.6.
 
@@ -79,12 +80,12 @@ CASES = {
         ORDER BY 2 DESC NULLS LAST FETCH FIRST 1 ROWS WITH TIES""",
         None,
     ),
-    "customers with total amount more than 5": (
+    "customers with total amount more than 10": (
         f"{CUSTOMER_ORDERS}/g14/r:customer",
         ("where", "agg_fill"),
         f"""SELECT c.name, SUM(o.total_amount) FROM {S}.customer c
         JOIN {S}.orders o ON o.customer_id = c.id GROUP BY c.name
-        HAVING SUM(o.total_amount) > 5""",
+        HAVING SUM(o.total_amount) > 10""",
         None,
     ),
     "share of total amount by country": (
@@ -126,6 +127,16 @@ EXPECTED_KEYS = {
     "order items with quantity above average and unit price more than 2": [103],
 }
 """The keys the hand-written queries give, so each case is known to cut."""
+EXPECTED_ROWS = {
+    "the customer with the highest total amount": [("Alice", Decimal("25.50"))],
+    "customers with total amount more than 10": [("Alice", Decimal("25.50"))],
+    "share of total amount by country": [
+        ("DE", Decimal("0.238805970")),
+        ("UK", Decimal("0.761194030")),
+    ],
+}
+"""The rows of the whole-row cases. Without its last operator each case
+gives other rows: Carol (8.00) is kept, or sums instead of shares."""
 
 
 @pytest.fixture(scope="module")
@@ -192,6 +203,7 @@ def test_composed_version_equals_hand_written_sql(
     expected_rows = connection.exec_driver_sql(sql).fetchall()
     if column is None:
         expected = sorted(tuple(map(rounded, row)) for row in expected_rows)
+        assert expected == EXPECTED_ROWS[question]
     else:
         expected = sorted(row[0] for row in expected_rows)
         assert expected == EXPECTED_KEYS[question]
