@@ -46,11 +46,7 @@ def require_read_only_statement(sql: str) -> None:
 
     See the module docstring for what is accepted.
     """
-    if isinstance(sql, str) and "$" in sql:
-        raise RefusedStatementError(
-            "a generated statement never holds '$' (dollar quotes and $n "
-            "parameters are refused)"
-        )
+    _refuse_dollar(sql)
     code = code_without_literals(sql)
     if ";" in code or not code.strip():
         raise RefusedStatementError(
@@ -67,6 +63,15 @@ def require_read_only_statement(sql: str) -> None:
     if found:
         raise RefusedStatementError(
             f"a read-only statement may not use {', '.join(found)}"
+        )
+
+
+def _refuse_dollar(sql: object) -> None:
+    """Raise RefusedStatementError if sql is text holding a "$"."""
+    if isinstance(sql, str) and "$" in sql:
+        raise RefusedStatementError(
+            "a generated statement never holds '$' (dollar quotes and $n "
+            "parameters are refused)"
         )
 
 

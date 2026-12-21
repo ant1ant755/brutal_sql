@@ -166,27 +166,29 @@ def test_a_version_that_left_out_an_asked_operator_is_not_answered(
     assert result.versions[0].version.not_applicable == ("where",)
 
 
+LATEST_5 = (MatchedWords("latest 5", 0, 8),)
+
+
+def order_limit_used_the_phrase(
+    question: str, matches: list, *args: object, **kwargs: object
+) -> list:
+    """A version where top_n_per_group missed "latest 5" but order_limit
+    used it."""
+    base = matches[0]
+    return [
+        Version(
+            base.candidate,
+            (base,),
+            (Step("order_limit", LATEST_5),),
+            not_applicable=("top_n_per_group",),
+            missed_words=(LATEST_5,),
+        )
+    ]
+
+
 def test_a_reading_left_out_whose_phrase_another_step_used_is_answered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """ "latest 5": top_n_per_group did not apply, order_limit used the words."""
-    latest_5 = (MatchedWords("latest 5", 0, 8),)
-
-    def order_limit_used_the_phrase(
-        question: str, matches: list, *args: object, **kwargs: object
-    ) -> list:
-        base = matches[0]
-        step = Step("order_limit", latest_5)
-        return [
-            Version(
-                base.candidate,
-                (base,),
-                (step,),
-                not_applicable=("top_n_per_group",),
-                missed_words=(latest_5,),
-            )
-        ]
-
     monkeypatch.setattr(module, "expand_candidates", order_limit_used_the_phrase)
     result = answer_with_operators(PREPARED, QUESTION, 3, min_score=0.0)
     assert result.status == ANSWERED
