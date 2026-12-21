@@ -26,7 +26,6 @@ ACCEPTED = [
     "/* outer /* nested */ COPY */ SELECT 1",
     "SELECT 'delete; copy into' AS words",
     "SELECT E'it\\'s; COPY' AS words",
-    "SELECT $$ DELETE; $$ AS words, $tag$ INSERT $tag$ AS more",
     'SELECT "a""b;" FROM t',
     'SELECT "orders"."updated_at" FROM "orders"',
 ]
@@ -40,7 +39,8 @@ REFUSED = [
     ("WITH m AS (UPDATE t SET a = 1 RETURNING a) SELECT * FROM m", "UPDATE"),
     ("WITH m AS (MERGE INTO t USING s ON true DO NOTHING) SELECT 1", "MERGE"),
     ("SELECT * FROM t FOR UPDATE", "UPDATE"),
-    ("DO $$ BEGIN PERFORM 1; END $$", "not DO"),
+    ("DO $$ BEGIN PERFORM 1; END $$", "never holds"),
+    ("DO 'BEGIN PERFORM 1; END'", "not DO"),
     ("SET statement_timeout = 0", "not SET"),
     ("CALL joins_shop.do_something()", "not CALL"),
     ("DELETE FROM joins_shop.complaints", "not DELETE"),
@@ -50,12 +50,28 @@ REFUSED = [
     ("SELECT 1;", "exactly one statement"),
     ("/* hidden */ COPY (SELECT 1) TO PROGRAM 'x'", "not COPY"),
     ("-- hidden\nDELETE FROM t", "not DELETE"),
-    ("/* SELECT */ DO $$ BEGIN END $$", "not DO"),
+    ("/* SELECT */ DO 'BEGIN END'", "not DO"),
     ("   ", "exactly one statement"),
     ("-- only a comment", "exactly one statement"),
     ("SELECT 'unclosed", "unclosed quote"),
     ('SELECT "unclosed', "unclosed quote"),
-    ("SELECT $x$ unclosed", "unclosed dollar quote"),
+    ("SELECT $x$ unclosed", "never holds"),
+    ("SELECT $$ DELETE; $$ AS words", "never holds"),
+    ("SELECT 'costs $5' AS price", "never holds"),
+    ("SELECT $1", "never holds"),
+    # Review round 2: dollar-quote readings that differ from Postgres.
+    (
+        "SELECT 1 AS x$a$; COPY (SELECT 1) TO PROGRAM 'touch /tmp/p'; "
+        "SELECT 2 AS y$a$",
+        "never holds",
+    ),
+    ("SELECT 1 AS a$$; DELETE FROM t; SELECT 2 AS b$$", "never holds"),
+    ("SELECT $é$'$é$; DELETE FROM t; SELECT $é$'$é$", "never holds"),
+    (
+        "WITH x$a$ AS (DELETE FROM t RETURNING 1), y$a$ AS (SELECT 1) SELECT 1",
+        "never holds",
+    ),
+    ("SELECT 1 AS x$a$ INTO TEMP probe_t FROM (SELECT 1 AS y$a$) s", "never holds"),
     ("SELECT 1 /* unclosed", "unclosed block comment"),
 ]
 

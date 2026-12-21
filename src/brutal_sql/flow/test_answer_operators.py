@@ -23,8 +23,9 @@ from brutal_sql.flow.answer_question import (
     answer_with_operators,
 )
 from brutal_sql.flow.test_answer_question import NOWHERE, PREPARED
+from brutal_sql.runtime.hints import MatchedWords
 from brutal_sql.runtime.operator import OperatorError
-from brutal_sql.runtime.pipeline_model import PipelineLimits, Version
+from brutal_sql.runtime.pipeline_model import PipelineLimits, Step, Version
 from brutal_sql.scoring.test_embedder import FakeEncoder
 from brutal_sql.scoring.test_index import CANDIDATES
 
@@ -148,10 +149,45 @@ def test_a_version_that_left_out_an_asked_operator_is_not_answered(
 ) -> None:
     def left_out_where(question: str, matches: list, *args: object, **kwargs: object):
         base = matches[0]
-        return [Version(base.candidate, (base,), not_applicable=("where",))]
+        words = (MatchedWords("more than", 0, 9),)
+        return [
+            Version(
+                base.candidate,
+                (base,),
+                not_applicable=("where",),
+                missed_words=(words,),
+            )
+        ]
 
     monkeypatch.setattr(module, "expand_candidates", left_out_where)
     result = answer_with_operators(PREPARED, QUESTION, 3, min_score=0.0)
     assert result.status == CANNOT_ANSWER
     assert result.chosen is None
     assert result.versions[0].version.not_applicable == ("where",)
+
+
+def test_a_reading_left_out_whose_phrase_another_step_used_is_answered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ "latest 5": top_n_per_group did not apply, order_limit used the words."""
+    latest_5 = (MatchedWords("latest 5", 0, 8),)
+
+    def order_limit_used_the_phrase(
+        question: str, matches: list, *args: object, **kwargs: object
+    ) -> list:
+        base = matches[0]
+        step = Step("order_limit", latest_5)
+        return [
+            Version(
+                base.candidate,
+                (base,),
+                (step,),
+                not_applicable=("top_n_per_group",),
+                missed_words=(latest_5,),
+            )
+        ]
+
+    monkeypatch.setattr(module, "expand_candidates", order_limit_used_the_phrase)
+    result = answer_with_operators(PREPARED, QUESTION, 3, min_score=0.0)
+    assert result.status == ANSWERED
+    assert result.chosen is not None

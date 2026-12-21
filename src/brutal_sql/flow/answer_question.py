@@ -150,9 +150,11 @@ def answer_with_operators(
     """Answer question: retrieval, then the operator pipeline, then re-scoring.
 
     The status is answer's (the best match against min_score), and
-    CANNOT_ANSWER when no version is runnable or the best version left out
-    an operator the question asked for (its not_applicable): its SQL would
-    answer another question, so it is never "answered". A CANNOT_ANSWER
+    CANNOT_ANSWER when no version is runnable or the best version left a
+    phrase that asked for an operator unused (no step of it used those
+    words, Version.covers_asked_words): its SQL would answer another
+    question, so it is never "answered". A phrase another reading used
+    ("latest 5": order_limit, not top_n_per_group) is covered. A CANNOT_ANSWER
     Answer has no chosen version, so no SQL to
     run; its scored versions are kept as hints (ANT-107). limits defaults
     to PipelineLimits(). Raises ProcessingError (with the cause chained) for
@@ -181,8 +183,9 @@ def answer_with_operators(
 
 
 def _applies_all(chosen: ChosenVersion | None) -> bool:
-    """True when there is a chosen version and it applied every asked operator."""
-    return chosen is not None and not chosen.version.not_applicable
+    """True when there is a chosen version and every phrase of the question
+    that asked for an operator was used by one of its steps."""
+    return chosen is not None and chosen.version.covers_asked_words
 
 
 def _scored_versions(

@@ -4,6 +4,10 @@ A read-only transaction stops INSERT, UPDATE and DELETE, but not COPY ... TO
 PROGRAM or COPY ... TO '<file>', which run as the server's user. So the
 runner first reads the statement itself and accepts only:
 
+* no "$" anywhere: generated SQL never has one (values are %(name)s
+  parameters), and Postgres's dollar quotes and "$" inside identifiers
+  (x$a$) read differently from any simple scanner, so they are refused
+  rather than parsed;
 * exactly one statement, with no ";" outside quotes and comments;
 * whose first keyword, after whitespace, comments and opening brackets, is
   SELECT, WITH, VALUES or TABLE;
@@ -11,6 +15,10 @@ runner first reads the statement itself and accepts only:
   TRUNCATE outside string literals, quoted identifiers and comments. This
   refuses a data-modifying CTE (WITH gone AS (DELETE ...)), SELECT ... INTO
   and SELECT ... FOR UPDATE.
+
+String literals are read with standard_conforming_strings on (the Postgres
+default, which a guarded statement cannot change): a backslash escapes only
+inside E'...'.
 
 Generated SQL quotes every identifier and binds every value, so a column
 named "update" or a value 'delete' never trips the check. Messages name the
@@ -25,7 +33,7 @@ ALLOWED_FIRST_KEYWORDS = frozenset({"SELECT", "WITH", "VALUES", "TABLE"})
 FORBIDDEN_KEYWORDS = frozenset(
     {"INSERT", "UPDATE", "DELETE", "MERGE", "INTO", "COPY", "TRUNCATE"}
 )
-_OPENER = re.compile(r"--|/\*|(?<![\w$])[eE]'|'|\"|\$(?:[A-Za-z_]\w*)?\$")
+_OPENER = re.compile(r"--|/\*|(?<![\w$])[eE]'|'|\"")
 _ESCAPE_STRING = re.compile(r"[eE]'(?:[^'\\]|''|\\.)*'", re.DOTALL)
 _PLAIN_STRING = re.compile(r"'(?:[^']|'')*'")
 _QUOTED_IDENTIFIER = re.compile(r'"(?:[^"]|"")*"')
@@ -38,6 +46,11 @@ def require_read_only_statement(sql: str) -> None:
 
     See the module docstring for what is accepted.
     """
+    if isinstance(sql, str) and "$" in sql:
+        raise RefusedStatementError(
+            "a generated statement never holds '$' (dollar quotes and $n "
+            "parameters are refused)"
+        )
     code = code_without_literals(sql)
     if ";" in code or not code.strip():
         raise RefusedStatementError(
@@ -60,8 +73,9 @@ def require_read_only_statement(sql: str) -> None:
 def code_without_literals(sql: str) -> str:
     """Return sql with comments blanked and literals and quoted names as "_".
 
+    sql must hold no "$" (require_read_only_statement refuses it first).
     Raises RefusedStatementError if sql is not text, or a string, quoted
-    name, dollar quote or block comment is never closed.
+    name or block comment is never closed.
     """
     if not isinstance(sql, str):
         raise RefusedStatementError("sql must be a string")
@@ -83,9 +97,6 @@ def _literal_end(sql: str, opener: re.Match[str]) -> int:
         return len(sql) if newline < 0 else newline
     if text == "/*":
         return _block_comment_end(sql, start)
-    if text.startswith("$"):
-        close = sql.find(text, opener.end())
-        return _require_closed(close, "dollar quote") + len(text)
     pattern = {"'": _PLAIN_STRING, '"': _QUOTED_IDENTIFIER}.get(text, _ESCAPE_STRING)
     closed = pattern.match(sql, start)
     return _require_closed(closed.end() if closed else -1, "quote")

@@ -37,6 +37,7 @@ from brutal_sql.runtime.pipeline_model import (
     PipelineLimits,
     Step,
     Version,
+    add_missed_words,
     add_not_applicable,
     merge_values,
 )
@@ -111,17 +112,18 @@ class StepRunner:
         if version.operator_count >= self._limits.max_operators:
             return [version]
         branched: list[Version] = []
-        missing = version.not_applicable
+        missing, missed = version.not_applicable, version.missed_words
         for reading in readings:
             if not reading.passes_order and _overlaps_used(reading, version):
                 continue
             applied = self._apply(version, reading)
             if applied is None:
                 missing = add_not_applicable(missing, reading.operator)
+                missed = add_missed_words(missed, reading.words)
             else:
                 branched.append(applied)
         return [
-            dataclasses.replace(found, not_applicable=missing)
+            dataclasses.replace(found, not_applicable=missing, missed_words=missed)
             for found in (version, *branched)
         ]
 

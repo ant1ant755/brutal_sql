@@ -5,8 +5,11 @@ POSTGRES_PORT (default 5432), POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD.
 A value set in the environment wins over the .env file. Errors name only the
 missing key, never a value.
 
-BRUTAL_SQL_READ_ONLY_ROLE is optional: the database role generated SQL runs
-as (SET LOCAL ROLE, see read_only_query.py). Unset, it runs as POSTGRES_USER.
+BRUTAL_SQL_READ_ONLY_ROLE is optional: a database role generated SQL runs as
+(SET LOCAL ROLE, see read_only_query.py). It is an extra layer, not a
+protection: a superuser POSTGRES_USER can switch back to itself. The real
+fix is a least-privilege login user (ANT-125). Unset, SQL runs as
+POSTGRES_USER.
 """
 
 import os
@@ -76,4 +79,6 @@ def read_only_role_from_environment(env_file: Path = DEFAULT_ENV_FILE) -> str | 
     value = os.environ.get(READ_ONLY_ROLE_KEY) or read_env_file(env_file).get(
         READ_ONLY_ROLE_KEY
     )
-    return value.strip() or None if value else None
+    if not value or not value.strip():
+        return None
+    return value.strip()

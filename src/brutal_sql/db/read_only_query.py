@@ -6,12 +6,16 @@ Generated SQL must never change data. run_read_only takes three steps:
    must be one SELECT, WITH, VALUES or TABLE statement with no INSERT,
    UPDATE, DELETE, MERGE, INTO, COPY or TRUNCATE. A read-only transaction
    alone would let COPY ... TO PROGRAM through.
-2. The transaction is made read only before anything else runs, gets a
-   statement timeout for that transaction only, and, when a read-only role
-   is given (BRUTAL_SQL_READ_ONLY_ROLE, see environment.py), runs as that
-   role with SET LOCAL ROLE. A read-only transaction does not stop
-   superuser functions such as pg_read_file: a least-privilege database
-   user is the real fix, and the role is the opt-in step towards it.
+2. The transaction is made read only before anything else runs and gets a
+   statement timeout for that transaction only. A read-only transaction
+   does not stop superuser functions (pg_read_file, lo_export, ...).
+
+   When a role is given (BRUTAL_SQL_READ_ONLY_ROLE, see environment.py),
+   the statement runs after SET LOCAL ROLE. This is an extra layer, not a
+   protection: a statement can switch back to the login user (e.g.
+   set_config('role', ...)), so while POSTGRES_USER is a superuser it can
+   still escape. The real fix is to connect as a least-privilege database
+   user (ANT-125).
 3. The statement runs through a server-side cursor, so at most
    row_limit + 1 rows ever leave the server. The transaction is always
    rolled back.
@@ -96,7 +100,9 @@ def run_read_only(
     """Run one read statement in a read-only transaction; return its first rows.
 
     parameters are bound to the %(name)s placeholders of sql. role, when
-    given, is the database role the statement runs as. Raises
+    given, is the database role the statement runs as (an extra layer
+    only: a superuser login can switch back, see the module docstring and
+    ANT-125). Raises
     ReadOnlyQueryError for bad input (sql not non-blank text, parameters
     not a mapping, timeout_seconds not a number of at least 0.001,
     row_limit not an int of at least 1, role not non-blank text) and for a
@@ -170,8 +176,6 @@ def _run(driver: psycopg.Connection, run: _Run) -> QueryRows:
             setup.execute(psycopg_sql.SQL("SET LOCAL ROLE {}").format(role))
     with driver.cursor(name=CURSOR_NAME) as cursor:
         cursor.execute(run.sql, run.parameters or None)
-        if cursor.description is None:
-            return QueryRows((), ())
         columns = tuple(column.name for column in cursor.description)
         rows = [tuple(row) for row in cursor.fetchmany(run.row_limit + 1)]
     truncated = len(rows) > run.row_limit

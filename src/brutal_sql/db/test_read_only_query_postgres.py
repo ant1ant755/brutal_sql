@@ -263,9 +263,11 @@ def test_a_read_only_role_runs_the_statement_as_that_role(
     assert result.rows == (("pg_read_all_data", 3),)
 
 
-def test_a_read_only_role_cannot_use_superuser_functions(
+def test_a_read_only_role_blocks_a_direct_superuser_function_call(
     joins_shop_schema: ConnectionSettings,
 ) -> None:
+    """Only the direct call: the role is an extra layer, not a boundary. A
+    superuser login can switch back (set_config('role', ...)); see ANT-125."""
     with pytest.raises(ReadOnlyQueryError, match="SQLSTATE 42501"):
         run_read_only(
             joins_shop_schema,
@@ -280,3 +282,18 @@ def test_an_unknown_or_odd_role_fails_without_running_anything(
 ) -> None:
     with pytest.raises(ReadOnlyQueryError, match="SQLSTATE 22023"):
         run_read_only(joins_shop_schema, "SELECT 1", role=role)
+
+
+def test_several_statements_still_fail_at_the_server_past_the_guard(
+    joins_shop_schema: ConnectionSettings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second layer: with the guard switched off, the server-side cursor
+    still refuses a string of several statements, and nothing is written."""
+    monkeypatch.setattr(
+        read_only_query, "require_read_only_statement", lambda sql: None
+    )
+    before = count_rows(joins_shop_schema, "complaints")
+    sql = f"SELECT 1; DELETE FROM {S}.complaints; SELECT 2"
+    with pytest.raises(ReadOnlyQueryError, match="SQLSTATE 42601"):
+        run_read_only(joins_shop_schema, sql)
+    assert count_rows(joins_shop_schema, "complaints") == before

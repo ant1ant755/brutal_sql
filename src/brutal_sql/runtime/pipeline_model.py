@@ -76,9 +76,10 @@ class Version:
     bases are the retrieved matches it was built from: one, or two for a
     UNION. bound_values maps each value slot id to its value (read-only).
     not_applicable names the operators the question asked for that were
-    tried on this version and did not apply (rule 4). order_hints are the
-    orderings AGG fill passed on that are still to apply; a finished
-    version has none.
+    tried on this version and did not apply (rule 4), and missed_words the
+    question's words of each such reading. order_hints are the orderings
+    AGG fill passed on that are still to apply; a finished version has
+    none.
     """
 
     candidate: Candidate
@@ -89,6 +90,23 @@ class Version:
     )
     not_applicable: tuple[str, ...] = ()
     order_hints: tuple[Hint, ...] = ()
+    missed_words: tuple[tuple[MatchedWords, ...], ...] = ()
+
+    @property
+    def covers_asked_words(self) -> bool:
+        """True when every reading that did not apply had its words used by
+        a step of this version (another reading of the same phrase applied).
+
+        "latest 5 orders": top_n_per_group does not apply, but order_limit
+        used "latest 5", so the phrase is covered. "customers who placed
+        more than 1 order" with no WHERE step: "more than" is not covered.
+        A reading with no words can never be covered.
+        """
+        used = self.used_words
+        return all(
+            words and any(_overlap(missed, step) for missed in words for step in used)
+            for words in self.missed_words
+        )
 
     @property
     def base(self) -> Match:
@@ -133,6 +151,18 @@ def merge_values(
     if clash:
         raise OperatorError(f"value slots bound twice: {clash!r}")
     return MappingProxyType({**earlier, **added})
+
+
+def _overlap(first: MatchedWords, second: MatchedWords) -> bool:
+    """True when two spans of the question share a character."""
+    return first.start < second.end and second.start < first.end
+
+
+def add_missed_words(
+    missed: tuple[tuple[MatchedWords, ...], ...], words: tuple[MatchedWords, ...]
+) -> tuple[tuple[MatchedWords, ...], ...]:
+    """Return missed with the words of one more reading that did not apply."""
+    return missed if words in missed else (*missed, words)
 
 
 def add_not_applicable(names: tuple[str, ...], name: str) -> tuple[str, ...]:

@@ -176,3 +176,23 @@ def test_every_pipeline_version_passes_the_statement_guard(
     found = [Match(c, 0.5, rank) for rank, c in enumerate(candidates[:300], 1)]
     for version in expand_candidates(question, found, hints, values, graph=graph):
         require_read_only_statement(final_query(version).sql)
+
+
+@pytest.mark.parametrize(
+    "question, direction",
+    [("latest 5 orders", "DESC"), ("earliest 3 orders", "ASC")],
+)
+def test_latest_and_earliest_n_orders_are_answered_by_order_limit(
+    joins_shop_schema: ConnectionSettings,
+    work_folder: Path,
+    encoder: MiniLMEncoder,
+    question: str,
+    direction: str,
+) -> None:
+    """top_n_per_group cannot apply (no "per ..."), but order_limit used the
+    same words, so the phrase is covered and the answer stands."""
+    result = ask(joins_shop_schema, work_folder, encoder, question)
+    assert result.status == ANSWERED
+    assert result.chosen is not None
+    assert result.chosen.version.operators == ("order_limit",)
+    assert f"{direction} NULLS LAST" in result.chosen.query.sql
