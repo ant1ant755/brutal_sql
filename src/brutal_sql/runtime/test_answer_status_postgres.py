@@ -179,6 +179,23 @@ def test_every_pipeline_version_passes_the_statement_guard(
 
 
 @pytest.mark.parametrize(
+    "question",
+    ["latest 2 orders per employee", "latest 1 complaint per employee"],
+)
+def test_a_dropped_per_group_is_never_an_overall_top_n(
+    joins_shop_schema: ConnectionSettings,
+    work_folder: Path,
+    encoder: MiniLMEncoder,
+    question: str,
+) -> None:
+    """orders and complaints have no employee: top-N per group cannot apply;
+    order_limit alone would give the newest rows overall, so not answered."""
+    result = ask(joins_shop_schema, work_folder, encoder, question)
+    assert result.status == CANNOT_ANSWER
+    assert result.chosen is None
+
+
+@pytest.mark.parametrize(
     "question, direction",
     [("latest 5 orders", "DESC"), ("earliest 3 orders", "ASC")],
 )

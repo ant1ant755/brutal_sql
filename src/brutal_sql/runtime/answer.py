@@ -20,7 +20,8 @@ from dataclasses import dataclass
 
 from brutal_sql.candidates import fill_candidate
 from brutal_sql.runtime.answer_trail import Trail, build_trail
-from brutal_sql.runtime.pipeline_model import Version
+from brutal_sql.runtime.hints import Hint, MatchedWords
+from brutal_sql.runtime.pipeline_model import AGG_FILL, Version
 from brutal_sql.scoring import (
     EmbeddingCache,
     SentenceEncoder,
@@ -96,6 +97,39 @@ def _rank_key(scored: list[ScoredVersion], index: int) -> tuple[float, int, int,
     """Sort key: higher score, fewer operators, better base rank, given order."""
     version = scored[index].version
     return (-scored[index].score, version.operator_count, version.base.rank, index)
+
+
+def covers_hints(version: Version, hints: Sequence[Hint]) -> bool:
+    """True when the version used every phrase the question asked an operator
+    for: for each hint (AGG fill aside), every span of its words overlaps a
+    span some step of the version used.
+
+    "latest 5 orders": the order_limit step used "latest 5", which is all
+    of both the order_limit and the top_n_per_group hint, so it is covered.
+    "latest 2 orders per employee": an order_limit step leaves "per
+    employee" of the top_n_per_group hint unused, so it is not. The hints
+    are the question's own (read_hints), so a reading that applied only on
+    another branch never counts. Raises AnswerError if version is not a
+    Version or hints is not a sequence of Hints.
+    """
+    if not isinstance(version, Version):
+        raise AnswerError("covers_hints needs a Version")
+    if not isinstance(hints, Sequence) or not all(
+        isinstance(hint, Hint) for hint in hints
+    ):
+        raise AnswerError("hints must be a sequence of Hint")
+    used = version.used_words
+    return all(
+        any(_overlap(span, step) for step in used)
+        for hint in hints
+        if hint.operator != AGG_FILL
+        for span in hint.words
+    )
+
+
+def _overlap(first: MatchedWords, second: MatchedWords) -> bool:
+    """True when two spans of the question share a character."""
+    return first.start < second.end and second.start < first.end
 
 
 def choose_version(scored: Sequence[ScoredVersion]) -> ChosenVersion | None:

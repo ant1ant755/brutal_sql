@@ -28,12 +28,13 @@ from brutal_sql.flow.prepared_schema import (
     PreparedSchema,
     prepare_schema,
 )
-from brutal_sql.runtime import OperatorError, extract_values, read_hints
+from brutal_sql.runtime import Hint, OperatorError, extract_values, read_hints
 from brutal_sql.runtime.answer import (
     AnswerError,
     ChosenVersion,
     ScoredVersion,
     choose_version,
+    covers_hints,
     score_versions,
 )
 from brutal_sql.runtime.pipeline import expand_candidates
@@ -151,11 +152,10 @@ def answer_with_operators(
 
     The status is answer's (the best match against min_score), and
     CANNOT_ANSWER when no version is runnable or the best version left a
-    phrase that asked for an operator unused (no step of it used those
-    words, Version.covers_asked_words): its SQL would answer another
-    question, so it is never "answered". A phrase another reading used
-    ("latest 5": order_limit, not top_n_per_group) is covered. A CANNOT_ANSWER
-    Answer has no chosen version, so no SQL to
+    phrase that asked for an operator unused (covers_hints: every span of
+    every hint must be used by one of its steps): its SQL would answer
+    another question, so it is never "answered". A CANNOT_ANSWER Answer
+    has no chosen version, so no SQL to
     run; its scored versions are kept as hints (ANT-107). limits defaults
     to PipelineLimits(). Raises ProcessingError (with the cause chained) for
     every input answer refuses, a limits that is not PipelineLimits, and a
@@ -163,8 +163,9 @@ def answer_with_operators(
     """
     _require_limits(limits)
     retrieved = answer(prepared, question, k, min_score=min_score)
+    hints = read_hints(question)
     try:
-        scored = _scored_versions(prepared, question, retrieved.matches, limits)
+        scored = _scored_versions(prepared, question, hints, retrieved, limits)
         chosen = choose_version(scored)
     except (
         OperatorError,
@@ -176,29 +177,33 @@ def answer_with_operators(
         raise ProcessingError(
             f"cannot apply the operators on schema {prepared.schema!r}: {error}"
         ) from error
-    status = retrieved.status if _applies_all(chosen) else CANNOT_ANSWER
+    status = retrieved.status if _covers(chosen, hints) else CANNOT_ANSWER
     chosen = chosen if status == ANSWERED else None
     _log_choice(prepared.schema, chosen, len(scored), status)
     return Answer(status, retrieved.matches, chosen, tuple(scored))
 
 
-def _applies_all(chosen: ChosenVersion | None) -> bool:
-    """True when there is a chosen version and every phrase of the question
-    that asked for an operator was used by one of its steps."""
-    return chosen is not None and chosen.version.covers_asked_words
+def _covers(chosen: ChosenVersion | None, hints: list[Hint]) -> bool:
+    """True when there is a chosen version and it used every asked phrase."""
+    return chosen is not None and covers_hints(chosen.version, hints)
 
 
 def _scored_versions(
     prepared: PreparedSchema,
     question: str,
-    matches: list[Match],
+    hints: list[Hint],
+    retrieved: Answer,
     limits: PipelineLimits | None,
 ) -> list[ScoredVersion]:
-    """Expand the matches into versions and score each against question."""
-    hints = read_hints(question)
+    """Expand the retrieved matches into versions; score each against question."""
     values = extract_values(question, prepared.graph, hints)
     versions = expand_candidates(
-        question, matches, hints, values, graph=prepared.graph, limits=limits
+        question,
+        retrieved.matches,
+        hints,
+        values,
+        graph=prepared.graph,
+        limits=limits,
     )
     return score_versions(
         question, versions, encoder=prepared.encoder, cache=prepared.cache

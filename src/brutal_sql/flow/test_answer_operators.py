@@ -144,52 +144,48 @@ def test_an_answer_without_operators_has_no_chosen_version() -> None:
     assert plain.chosen is None and plain.versions == () and plain.final_score is None
 
 
+def bare_version(question: str, matches: list, *args: object, **kwargs: object):
+    """The first match with no operator applied."""
+    base = matches[0]
+    return [Version(base.candidate, (base,), not_applicable=("where",))]
+
+
+def order_limit_on_latest_2(
+    question: str, matches: list, *args: object, **kwargs: object
+) -> list:
+    """The first match with an order_limit step on "latest 2" (0..8)."""
+    base = matches[0]
+    step = Step("order_limit", (MatchedWords("latest 2", 0, 8),))
+    return [Version(base.candidate, (base,), (step,))]
+
+
 def test_a_version_that_left_out_an_asked_operator_is_not_answered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def left_out_where(question: str, matches: list, *args: object, **kwargs: object):
-        base = matches[0]
-        words = (MatchedWords("more than", 0, 9),)
-        return [
-            Version(
-                base.candidate,
-                (base,),
-                not_applicable=("where",),
-                missed_words=(words,),
-            )
-        ]
-
-    monkeypatch.setattr(module, "expand_candidates", left_out_where)
-    result = answer_with_operators(PREPARED, QUESTION, 3, min_score=0.0)
+    monkeypatch.setattr(module, "expand_candidates", bare_version)
+    question = "customers who placed more than 1 order"
+    result = answer_with_operators(PREPARED, question, 3, min_score=0.0)
     assert result.status == CANNOT_ANSWER
     assert result.chosen is None
     assert result.versions[0].version.not_applicable == ("where",)
 
 
-LATEST_5 = (MatchedWords("latest 5", 0, 8),)
-
-
-def order_limit_used_the_phrase(
-    question: str, matches: list, *args: object, **kwargs: object
-) -> list:
-    """A version where top_n_per_group missed "latest 5" but order_limit
-    used it."""
-    base = matches[0]
-    return [
-        Version(
-            base.candidate,
-            (base,),
-            (Step("order_limit", LATEST_5),),
-            not_applicable=("top_n_per_group",),
-            missed_words=(LATEST_5,),
-        )
-    ]
-
-
-def test_a_reading_left_out_whose_phrase_another_step_used_is_answered(
+def test_a_phrase_another_step_used_whole_is_answered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(module, "expand_candidates", order_limit_used_the_phrase)
-    result = answer_with_operators(PREPARED, QUESTION, 3, min_score=0.0)
+    """ "latest 2 orders": the top_n_per_group hint is only "latest 2"."""
+    monkeypatch.setattr(module, "expand_candidates", order_limit_on_latest_2)
+    result = answer_with_operators(PREPARED, "latest 2 orders", 3, min_score=0.0)
     assert result.status == ANSWERED
     assert result.chosen is not None
+
+
+def test_a_phrase_used_only_in_part_is_not_answered(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ "per employee" of the top_n_per_group hint is left unused."""
+    monkeypatch.setattr(module, "expand_candidates", order_limit_on_latest_2)
+    question = "latest 2 orders per employee"
+    result = answer_with_operators(PREPARED, question, 3, min_score=0.0)
+    assert result.status == CANNOT_ANSWER
+    assert result.chosen is None
