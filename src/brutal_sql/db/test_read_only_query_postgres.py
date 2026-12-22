@@ -195,7 +195,7 @@ def test_copy_to_program_and_to_a_file_are_refused_before_they_are_sent(
     rows = run_read_only(
         joins_shop_schema,
         "SELECT count(*) FROM pg_ls_dir('/tmp') AS name "
-        "WHERE name LIKE 'ant106_never_written%%'",
+        "WHERE starts_with(name, 'ant106_never_written')",
     )
     assert rows.rows == ((0,),), "a refused COPY wrote a file"
 
