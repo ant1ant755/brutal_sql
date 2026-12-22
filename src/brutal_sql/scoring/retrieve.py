@@ -53,7 +53,7 @@ def retrieve(
     _require_index(index, encoder)
     _require_same_ids(index, candidates)
     question_vector = embed_sentences([question], encoder, cache)[0]
-    scores = _cosine_scores(index.vectors, question_vector)
+    scores = cosine_scores(index.vectors, question_vector)
     order = _best_first(scores, index.candidate_ids)[:k]
     return [
         Match(candidates[position], float(scores[position]), rank)
@@ -61,8 +61,12 @@ def retrieve(
     ]
 
 
-def _cosine_scores(vectors: np.ndarray, question_vector: np.ndarray) -> np.ndarray:
-    """Return the dot product of each unit row with the question, in [-1, 1]."""
+def cosine_scores(vectors: np.ndarray, question_vector: np.ndarray) -> np.ndarray:
+    """Return the dot product of each unit row with the question, in [-1, 1].
+
+    Retrieval and re-scoring (runtime.answer) both score with it, so a
+    sentence gets the same score from either.
+    """
     scores = vectors.astype(np.float64) @ question_vector.astype(np.float64)
     return np.clip(scores, -1.0, 1.0)
 

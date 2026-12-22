@@ -7,13 +7,20 @@ The result is an Answer: "answered" when the best score is at least
 min_score, "cannot_answer" below it (the schema probably cannot answer the
 question). The matches come back either way, to be shown as hints. The best
 score of every question is logged, to tune min_score later.
+
+answer_with_operators (which answer_question runs) goes on from retrieval:
+the operator pipeline (M5.14) turns the matches into versions, each version
+is re-scored against the question and the best one is chosen (M5.15). Its
+Answer also holds the chosen version's SQL (values as bound parameters),
+its explanation trail and every scored version. With no runnable version
+there is nothing to answer with, so the status is cannot_answer.
 """
 
 import logging
 from dataclasses import dataclass
 from pathlib import Path
 
-from brutal_sql.candidates import Caps
+from brutal_sql.candidates import CandidateError, Caps
 from brutal_sql.db.connection_settings import ConnectionSettings
 from brutal_sql.errors import ProcessingError
 from brutal_sql.flow.prepared_schema import (
@@ -21,6 +28,17 @@ from brutal_sql.flow.prepared_schema import (
     PreparedSchema,
     prepare_schema,
 )
+from brutal_sql.runtime import Hint, OperatorError, extract_values, read_hints
+from brutal_sql.runtime.answer import (
+    AnswerError,
+    ChosenVersion,
+    ScoredVersion,
+    choose_version,
+    covers_hints,
+    score_versions,
+)
+from brutal_sql.runtime.pipeline import expand_candidates
+from brutal_sql.runtime.pipeline_model import PipelineLimits
 from brutal_sql.scoring import (
     DEFAULT_MIN_SCORE,
     DEFAULT_TOP_K,
@@ -33,6 +51,7 @@ from brutal_sql.scoring import (
     meets_min_score,
     retrieve,
 )
+from brutal_sql.sql import SqlBuildError
 
 logger = logging.getLogger(__name__)
 
@@ -45,15 +64,27 @@ CANNOT_ANSWER = "cannot_answer"
 
 @dataclass(frozen=True)
 class Answer:
-    """The result of a question: its status and its matches, best first."""
+    """The result of a question: its status and its matches, best first.
+
+    After the operators run (answer_with_operators), chosen is the best
+    re-scored version (its SQL and trail) and versions every scored
+    version, best first; answer alone leaves them empty.
+    """
 
     status: str
     matches: list[Match]
+    chosen: ChosenVersion | None = None
+    versions: tuple[ScoredVersion, ...] = ()
 
     @property
     def best_score(self) -> float | None:
         """The score of the first match, or None if there are no matches."""
         return self.matches[0].score if self.matches else None
+
+    @property
+    def final_score(self) -> float | None:
+        """The re-scored score of the chosen version, or None without one."""
+        return self.chosen.score if self.chosen else None
 
 
 def answer(
@@ -109,6 +140,100 @@ def _judge(
     return result
 
 
+def answer_with_operators(
+    prepared: PreparedSchema,
+    question: str,
+    k: int = DEFAULT_TOP_K,
+    *,
+    min_score: float = DEFAULT_MIN_SCORE,
+    limits: PipelineLimits | None = None,
+) -> Answer:
+    """Answer question: retrieval, then the operator pipeline, then re-scoring.
+
+    The status is answer's (the best match against min_score), and
+    CANNOT_ANSWER when no version is runnable or the best version left a
+    phrase that asked for an operator unused (covers_hints: every span of
+    every hint must be used by one of its steps): its SQL would answer
+    another question, so it is never "answered". A CANNOT_ANSWER Answer
+    has no chosen version, so no SQL to
+    run; its scored versions are kept as hints (ANT-107). limits defaults
+    to PipelineLimits(). Raises ProcessingError (with the cause chained) for
+    every input answer refuses, a limits that is not PipelineLimits, and a
+    question the operators or the encoder cannot handle.
+    """
+    _require_limits(limits)
+    retrieved = answer(prepared, question, k, min_score=min_score)
+    hints = read_hints(question)
+    try:
+        scored = _scored_versions(prepared, question, hints, retrieved, limits)
+        chosen = choose_version(scored)
+    except (
+        OperatorError,
+        AnswerError,
+        EmbeddingError,
+        CandidateError,
+        SqlBuildError,
+    ) as error:
+        raise ProcessingError(
+            f"cannot apply the operators on schema {prepared.schema!r}: {error}"
+        ) from error
+    status = retrieved.status if _covers(chosen, hints) else CANNOT_ANSWER
+    chosen = chosen if status == ANSWERED else None
+    _log_choice(prepared.schema, chosen, len(scored), status)
+    return Answer(status, retrieved.matches, chosen, tuple(scored))
+
+
+def _covers(chosen: ChosenVersion | None, hints: list[Hint]) -> bool:
+    """True when there is a chosen version and it used every asked phrase."""
+    return chosen is not None and covers_hints(chosen.version, hints)
+
+
+def _scored_versions(
+    prepared: PreparedSchema,
+    question: str,
+    hints: list[Hint],
+    retrieved: Answer,
+    limits: PipelineLimits | None,
+) -> list[ScoredVersion]:
+    """Expand the retrieved matches into versions; score each against question."""
+    values = extract_values(question, prepared.graph, hints)
+    versions = expand_candidates(
+        question,
+        retrieved.matches,
+        hints,
+        values,
+        graph=prepared.graph,
+        limits=limits,
+    )
+    return score_versions(
+        question, versions, encoder=prepared.encoder, cache=prepared.cache
+    )
+
+
+def _log_choice(
+    schema: str, chosen: ChosenVersion | None, count: int, status: str
+) -> None:
+    """Log the chosen version's operators and score (no question or value)."""
+    if chosen is None:
+        logger.info("Schema %r: no version chosen, status %s", schema, status)
+        return
+    logger.info(
+        "Schema %r: chose a version with operators %s from %d, score %.4f",
+        schema,
+        list(chosen.version.operators),
+        count,
+        chosen.score,
+    )
+
+
+def _require_limits(limits: object) -> None:
+    """Raise ProcessingError unless limits is None or PipelineLimits."""
+    if limits is not None and not isinstance(limits, PipelineLimits):
+        raise ProcessingError(
+            f"limits must be PipelineLimits, got {type(limits).__name__}"
+        )
+
+
 def answer_question(
     settings: ConnectionSettings,
     schema: str,
@@ -121,18 +246,22 @@ def answer_question(
     encoder: SentenceEncoder | None = None,
     cache: EmbeddingCache | None = None,
     min_score: float = DEFAULT_MIN_SCORE,
+    limits: PipelineLimits | None = None,
 ) -> Answer:
-    """Prepare schema (see prepare_schema), then answer question on it.
+    """Prepare schema (see prepare_schema), then answer question on it with
+    the operators (see answer_with_operators).
 
-    question, k and min_score are checked first, before any database work.
-    Raises ProcessingError for a bad question, k or min_score, and for every
-    error of prepare_schema and answer.
+    question, k, min_score and limits are checked first, before any
+    database work. Raises ProcessingError for a bad question, k, min_score
+    or limits, and for every error of prepare_schema and
+    answer_with_operators.
     """
     try:
         check_question(question, k)
         check_min_score(min_score)
     except EmbeddingError as error:
         raise ProcessingError(f"cannot answer: {error}") from error
+    _require_limits(limits)
     prepared = prepare_schema(
         settings,
         schema,
@@ -142,4 +271,6 @@ def answer_question(
         encoder=encoder,
         cache=cache,
     )
-    return answer(prepared, question, k, min_score=min_score)
+    return answer_with_operators(
+        prepared, question, k, min_score=min_score, limits=limits
+    )
