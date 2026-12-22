@@ -113,9 +113,13 @@ def is_count_item(item: OutputItem) -> bool:
 def _counts_rows_instead(
     item: OutputItem, value: Value, question: str | None, graph: Graph | None
 ) -> bool:
-    """Return True if item is no count but a table named after the value
-    says the value counts rows (where_nouns.counts_a_table)."""
-    if graph is None or question is None or is_count_item(item):
+    """Return True if item is no count but a table named after a number
+    says the number counts rows (where_nouns.counts_a_table). A date or an
+    enum label before a table ("January 2026 orders", "shipped orders")
+    never counts rows."""
+    if graph is None or question is None or value.kind is not ValueKind.NUMBER:
+        return False
+    if is_count_item(item):
         return False
     return counts_a_table(question, graph, value_span(value))
 

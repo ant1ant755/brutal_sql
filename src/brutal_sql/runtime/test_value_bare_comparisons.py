@@ -4,7 +4,7 @@ from decimal import Decimal
 
 import pytest
 
-from brutal_sql.runtime import extract_values
+from brutal_sql.runtime import OperatorError, extract_values
 from brutal_sql.runtime.operators.test_where import shop_graph
 from brutal_sql.runtime.value_comparisons import (
     has_unclear_negation,
@@ -168,3 +168,10 @@ def test_plain_question_reports_an_unclear_negation() -> None:
     )
     unclear = "total amount not much over 7"
     assert plain_question(unclear, shop_graph()) == (unclear, True)
+
+
+def test_plain_question_rejects_bad_input() -> None:
+    with pytest.raises(OperatorError, match="question must be a string"):
+        plain_question(3, shop_graph())  # type: ignore[arg-type]
+    with pytest.raises(OperatorError, match="graph must be a Graph"):
+        plain_question("total amount under 7", "shop")  # type: ignore[arg-type]

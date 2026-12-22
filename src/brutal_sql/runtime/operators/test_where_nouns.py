@@ -253,3 +253,41 @@ def test_measure_named_after_looks_only_after_the_value() -> None:
     value = where_parameters(before, graph)["value"]
     assert not measure_named_after(graph, shown, value, before)
     assert not measure_named_after(None, shown, value, after)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "shipped orders",
+        "pending orders",
+        "all shipped orders",
+        "the shipped orders of each customer",
+        "March 2024 orders",
+        "customers with March 2024 orders",
+    ],
+)
+def test_a_date_or_label_before_a_table_keeps_its_filter(question: str) -> None:
+    graph = shop_graph()
+    parameters = where_parameters(question, graph)
+    assert WhereOperator(graph).applies_to(FULL_ORDERS, parameters), question
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "customers with orders over 100 dollars",
+        "customers with orders over 100 USD",
+        "customers with more than 7 euros orders",
+        "customers whose orders are over 100 pounds",
+    ],
+)
+def test_a_currency_word_after_the_number_never_binds_a_count(question: str) -> None:
+    assert not applies(OPEN, question), question
+    value = where_parameters(question, counted_graph())["value"]
+    assert is_money(question, value), question
+
+
+def test_a_word_that_only_starts_like_a_currency_is_no_money() -> None:
+    for question in ("over 100 dollarsx", "more than 2 pounding orders"):
+        value = where_parameters(question, counted_graph())["value"]
+        assert not is_money(question, value), question

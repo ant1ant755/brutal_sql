@@ -36,6 +36,10 @@ COUNT_FILLERS = ("total", "placed")
 COUNT_GAP = re.compile(r"\s*|\s+(?:" + "|".join(COUNT_FILLERS) + r")\s+", re.IGNORECASE)
 KEY_SUFFIX = "_id"
 CURRENCY_BEFORE = re.compile(r"[$€£]\s*$")
+CURRENCY_AFTER = re.compile(
+    r"\s*(?:dollars?|usd|euros?|eur|pounds?|gbp)(?!\w)", re.IGNORECASE
+)
+"""A currency word right after a number: "100 dollars", "7 EUR"."""
 WORD = re.compile(r"[^\W\d_]+")
 
 
@@ -167,13 +171,16 @@ def _named_words(question: str, taken: Sequence[tuple[int, int]]) -> set[str]:
 
 def is_money(question: str | None, value: Value) -> bool:
     """Return True if a number reads as money, which never counts rows: a
-    decimal ("7.50"), or a currency sign right before it ("$100")."""
+    decimal ("7.50"), a currency sign right before it ("$100"), or a
+    currency word right after it ("100 dollars")."""
     if value.kind is not ValueKind.NUMBER:
         return False
     if isinstance(value.value, Decimal):
         return True
-    before = "" if question is None else question[: value.words.start]
-    return bool(CURRENCY_BEFORE.search(before))
+    if question is None:
+        return False
+    before, after = question[: value.words.start], question[value.words.end :]
+    return bool(CURRENCY_BEFORE.search(before) or CURRENCY_AFTER.match(after))
 
 
 def counts_a_table(question: str, graph: Graph, words: MatchedWords) -> bool:
