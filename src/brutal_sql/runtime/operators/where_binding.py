@@ -31,14 +31,18 @@ from brutal_sql.candidates import Candidate
 from brutal_sql.graph import Graph, ValueSlot
 from brutal_sql.runtime.operator import Rewrite
 from brutal_sql.runtime.operators.where_columns import (
-    FAR,
-    counted_noun,
-    counted_noun_distance,
+    is_unresolved_tie,
     named_elsewhere,
     nearest_mention,
     value_span,
 )
 from brutal_sql.runtime.operators.where_filter import comparisons
+from brutal_sql.runtime.operators.where_nouns import (
+    FAR,
+    counted_noun,
+    counted_noun_distance,
+    group_frame_gap,
+)
 from brutal_sql.runtime.value_model import Value
 from brutal_sql.sentences import BLANK
 from brutal_sql.sentences.roles import readable_name
@@ -92,9 +96,11 @@ def is_named_for_slot(
 
     It must name the slot's column (slot_names) and, with graph, name no
     other column of the value's role nearer to the value. A count slot's
-    bare counted noun ("orders") names it only right after the value, as
-    in named_elsewhere: "more than 3 orders", not "orders costing more
-    than 100".
+    bare counted noun ("orders") names it only in the forms of
+    where_nouns.py, as in named_elsewhere: "more than 3 orders" and, with
+    graph, "customers with orders more than 3", not "orders costing more
+    than 100". A count slot that ties with another count column of the same
+    noun binds only when the question names its group alone.
     """
     words = value_span(value)
     column = slot.column.column
@@ -103,10 +109,13 @@ def is_named_for_slot(
     distance = min(
         nearest_mention(question, names, words),
         counted_noun_distance(question, column, words),
+        group_frame_gap(question, graph, slot.column, words),
     )
     if distance >= FAR:
         return False
-    return not named_elsewhere(graph, {slot.column}, value, question, distance)
+    if named_elsewhere(graph, {slot.column}, value, question, distance):
+        return False
+    return not is_unresolved_tie(graph, slot.column, value, question, distance)
 
 
 def slot_names(slot: ValueSlot) -> tuple[str, ...]:

@@ -10,7 +10,10 @@ adds the hints the word rules cannot give but the operators read
   (compare_group form 2);
 * extreme_hint of each one-winner order_limit hint: "the most" as "=" MAX
   (compare_overall), the second reading of an ambiguous superlative;
-* percent_hint: a "%" sign (ratio).
+* percent_hint: a "%" sign (ratio);
+* one_per_group_hint of each order_limit hint with no n, when the question
+  says "per X": "earliest order per customer" as the first order of each
+  customer (top_n_per_group, ANT-123).
 
 where_steps groups the values into WHERE steps: each value is one step, and
 the two values of "between A and B" are one step together, so a range is
@@ -21,6 +24,7 @@ question asks for a previous row (ANT-103), so it is never a WHERE value.
 from collections.abc import Sequence
 
 from brutal_sql.runtime.hints import Hint, MatchedWords
+from brutal_sql.runtime.operators.each_words import one_per_group_hint
 from brutal_sql.runtime.operators.group_value import column_hint, possessive_group_hint
 from brutal_sql.runtime.operators.overall_value import extreme_hint
 from brutal_sql.runtime.operators.ratio_sql import percent_hint
@@ -56,6 +60,7 @@ def derived_hints(question: str, hints: Sequence[Hint]) -> list[Hint]:
         percent_hint(question),
         *(column_hint(hint) for hint in hints),
         *(extreme_hint(hint) for hint in hints),
+        *(one_per_group_hint(question, hint) for hint in hints),
     ]
     return [hint for hint in derived if hint is not None]
 

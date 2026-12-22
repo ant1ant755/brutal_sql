@@ -10,6 +10,18 @@ between them:
 
 BETWEEN needs two values of the same kind joined by "and"; otherwise
 neither is paired.
+
+"over", "above", "under" and "below" are no hint words, since alone they
+name no comparison ("employees under manager 2", "above the customer's
+average", "over the last 30 days"). A number or date right after one of
+them, with the same gap, takes its comparison (ANT-123):
+
+    "total amount over 10"   -> 10 with ">"
+    "total amount below 7.5" -> 7.5 with "<"
+
+A value already paired by a WHERE hint keeps that comparison, and an enum
+label is never paired: it can only be equal to a column. "not over 10" is
+left unpaired: no hint reads negation.
 Which end of a date range a comparison uses is the WHERE operator's choice.
 """
 
@@ -17,11 +29,18 @@ import re
 from collections.abc import Sequence
 
 from brutal_sql.runtime.hints import Hint, MatchedWords
-from brutal_sql.runtime.value_model import COMPARISONS, Value
+from brutal_sql.runtime.value_model import COMPARISONS, Value, ValueKind
 
 BETWEEN = "BETWEEN"
 GAP = re.compile(r"[\s$€£]*")
 BETWEEN_LINK = re.compile(r"\s+and\s+", re.IGNORECASE)
+BARE_COMPARISONS = {"over": ">", "above": ">", "under": "<", "below": "<"}
+"""Words that compare only the value right after them."""
+BARE_WORD = re.compile(
+    r"(?<!\w)(?<!not )(" + "|".join(BARE_COMPARISONS) + r")" + GAP.pattern + r"$",
+    re.IGNORECASE,
+)
+"""A bare comparison word right at the end of the text; "not over" is none."""
 
 
 def where_comparisons(hints: Sequence[Hint]) -> list[tuple[str, MatchedWords]]:
@@ -52,7 +71,23 @@ def pair_comparisons(
             continue
         for index in targets:
             paired[index] = paired[index].with_comparison(comparison, words)
-    return paired
+    return [pair_bare_comparison(question, value) for value in paired]
+
+
+def pair_bare_comparison(question: str, value: Value) -> Value:
+    """Return value paired with the "over" / "under" word right before it.
+
+    A value with a comparison, an enum label, or no such word right before
+    it (only spaces or a currency sign between) is returned as it is.
+    """
+    if value.comparison is not None or value.kind is ValueKind.ENUM:
+        return value
+    match = BARE_WORD.search(question[: value.words.start])
+    if match is None:
+        return value
+    word = match.group(1)
+    words = MatchedWords(word, match.start(1), match.end(1))
+    return value.with_comparison(BARE_COMPARISONS[word.lower()], words)
 
 
 def _values_after(
