@@ -13,14 +13,15 @@ neither is paired.
 
 "over", "above", "under" and "below" are no hint words, since alone they
 name no comparison ("employees under manager 2", "above the customer's
-average", "over the last 30 days"). A number or date right after one of
+average", "over the last 30 days"). A number right after one of
 them, with the same gap, takes its comparison (ANT-123):
 
     "total amount over 10"   -> 10 with ">"
     "total amount below 7.5" -> 7.5 with "<"
 
-A value already paired by a WHERE hint keeps that comparison, and an enum
-label is never paired: it can only be equal to a column. "not over 10" is
+A value already paired by a WHERE hint keeps that comparison. Only numbers
+are paired: "orders over March 2024" keeps meaning during March, and an
+enum label can only be equal to a column. "not over 10" is
 left unpaired: no hint reads negation.
 Which end of a date range a comparison uses is the WHERE operator's choice.
 """
@@ -77,10 +78,11 @@ def pair_comparisons(
 def pair_bare_comparison(question: str, value: Value) -> Value:
     """Return value paired with the "over" / "under" word right before it.
 
-    A value with a comparison, an enum label, or no such word right before
-    it (only spaces or a currency sign between) is returned as it is.
+    A value with a comparison, a value that is not a number, or one with no
+    such word right before it (only spaces or a currency sign between) is
+    returned as it is.
     """
-    if value.comparison is not None or value.kind is ValueKind.ENUM:
+    if value.comparison is not None or value.kind is not ValueKind.NUMBER:
         return value
     match = BARE_WORD.search(question[: value.words.start])
     if match is None:

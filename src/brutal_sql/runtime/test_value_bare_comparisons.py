@@ -46,9 +46,10 @@ def test_over_and_above_read_like_more_than() -> None:
         assert (value.value, value.comparison) == (more.value, more.comparison)
 
 
-def test_a_bare_word_pairs_a_date_too() -> None:
+def test_a_bare_word_never_pairs_a_date() -> None:
     (value,) = extract_values("orders over March 2024", shop_graph())
-    assert value.kind is ValueKind.DATE and value.comparison == ">"
+    assert value.kind is ValueKind.DATE and value.comparison is None
+    assert pair_bare_comparison("orders over March 2024", value) is value
 
 
 @pytest.mark.parametrize(
