@@ -20,11 +20,13 @@ reads the noun around a value in three tight forms only:
 
 import re
 from collections.abc import Sequence
+from decimal import Decimal
 
 from brutal_sql.graph import ColumnRole, Graph, TableColumn
 from brutal_sql.runtime.hints import MatchedWords
 from brutal_sql.runtime.operators.partition_columns import singular
 from brutal_sql.runtime.operators.select_items import COUNT_PREFIX
+from brutal_sql.runtime.value_model import Value, ValueKind
 from brutal_sql.sentences.roles import readable_name
 
 FAR = 10**9
@@ -33,6 +35,7 @@ COUNT_FILLERS = ("total", "placed")
 """Words that may stand between a value and its counted noun."""
 COUNT_GAP = re.compile(r"\s*|\s+(?:" + "|".join(COUNT_FILLERS) + r")\s+", re.IGNORECASE)
 KEY_SUFFIX = "_id"
+CURRENCY_BEFORE = re.compile(r"[$€£]\s*$")
 WORD = re.compile(r"[^\W\d_]+")
 
 
@@ -79,15 +82,19 @@ def group_word(graph: Graph, table: str) -> str | None:
     """Return the word for the group a derived count node counts per, or None.
 
     orders_by_customer (key customer_id) gives "customer". The key is the
-    node's DerivedSource key, else its first key column; a node that is not
-    in graph, or has no key, gives None.
+    node's DerivedSource key, else its first key column ending in "_id"; a
+    node that is not in graph, or has no such key, gives None.
     """
     for node in graph.nodes:
         if node.name != table:
             continue
         if node.derived_from is not None:
             return _key_word(node.derived_from.key_column)
-        keys = [a.name for a in node.attributes if a.role is ColumnRole.KEY]
+        keys = [
+            attribute.name
+            for attribute in node.attributes
+            if attribute.role is ColumnRole.KEY and attribute.name.endswith(KEY_SUFFIX)
+        ]
         return _key_word(keys[0]) if keys else None
     return None
 
@@ -156,3 +163,37 @@ def _named_words(question: str, taken: Sequence[tuple[int, int]]) -> set[str]:
         for match in WORD.finditer(question)
         if not any(start < match.end() and match.start() < end for start, end in taken)
     }
+
+
+def is_money(question: str | None, value: Value) -> bool:
+    """Return True if a number reads as money, which never counts rows: a
+    decimal ("7.50"), or a currency sign right before it ("$100")."""
+    if value.kind is not ValueKind.NUMBER:
+        return False
+    if isinstance(value.value, Decimal):
+        return True
+    before = "" if question is None else question[: value.words.start]
+    return bool(CURRENCY_BEFORE.search(before))
+
+
+def counts_a_table(question: str, graph: Graph, words: MatchedWords) -> bool:
+    """Return True if a table of graph is named right after the value, as a
+    counted noun is: "more than 1 total orders" counts orders, so the value
+    is no amount of any other column. Only spaces, or one of COUNT_FILLERS,
+    may come between."""
+    return any(
+        match.start() >= words.end
+        and COUNT_GAP.fullmatch(question[words.end : match.start()])
+        for node in graph.nodes
+        for match in _table_pattern(node.name).finditer(question)
+    )
+
+
+def _table_pattern(table: str) -> re.Pattern[str]:
+    """Return a whole-word pattern for a table's name, singular or plural."""
+    parts = readable_name(table).split()
+    if not parts:
+        return re.compile(r"(?!)")
+    last = re.escape(singular(parts[-1])) + "s?"
+    body = r"[\s_]+".join([*(re.escape(part) for part in parts[:-1]), last])
+    return re.compile(r"(?<!\w)" + body + r"(?!\w)", re.IGNORECASE)

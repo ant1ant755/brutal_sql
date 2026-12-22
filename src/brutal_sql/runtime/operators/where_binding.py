@@ -32,8 +32,10 @@ from brutal_sql.graph import Graph, ValueSlot
 from brutal_sql.runtime.operator import Rewrite
 from brutal_sql.runtime.operators.where_columns import (
     is_unresolved_tie,
+    measure_named_after,
     named_elsewhere,
     nearest_mention,
+    twin_columns,
     value_span,
 )
 from brutal_sql.runtime.operators.where_filter import comparisons
@@ -42,6 +44,7 @@ from brutal_sql.runtime.operators.where_nouns import (
     counted_noun,
     counted_noun_distance,
     group_frame_gap,
+    is_money,
 )
 from brutal_sql.runtime.value_model import Value
 from brutal_sql.sentences import BLANK
@@ -100,22 +103,54 @@ def is_named_for_slot(
     where_nouns.py, as in named_elsewhere: "more than 3 orders" and, with
     graph, "customers with orders more than 3", not "orders costing more
     than 100". A count slot that ties with another count column of the same
-    noun binds only when the question names its group alone.
+    noun binds only when the question names its group alone; one that ties
+    with another measure ("customers with orders over 100 total amount"), or
+    gets a money value ("over $100"), never binds.
     """
-    words = value_span(value)
-    column = slot.column.column
-    noun = counted_noun(column)
-    names = [name for name in slot_names(slot) if name != noun]
-    distance = min(
-        nearest_mention(question, names, words),
-        counted_noun_distance(question, column, words),
-        group_frame_gap(question, graph, slot.column, words),
-    )
+    is_count = counted_noun(slot.column.column) is not None
+    if is_count and is_money(question, value):
+        return False
+    distance = _slot_distance(slot, value, question, graph)
     if distance >= FAR:
         return False
     if named_elsewhere(graph, {slot.column}, value, question, distance):
         return False
+    twins = twin_columns(graph, slot.column)
+    if is_count and named_elsewhere(graph, twins, value, question, distance + 1):
+        return False
+    if is_count and _frame_meets_a_measure(slot, value, question, graph):
+        return False
     return not is_unresolved_tie(graph, slot.column, value, question, distance)
+
+
+def _frame_meets_a_measure(
+    slot: ValueSlot, value: Value, question: str, graph: Graph | None
+) -> bool:
+    """Return True if only "<group> with <noun>" names the count slot and the
+    question names another measure after the value: "customers with orders
+    over 100 in total amount" is an amount, not a count."""
+    words = value_span(value)
+    if group_frame_gap(question, graph, slot.column, words) >= FAR:
+        return False
+    if counted_noun_distance(question, slot.column.column, words) < FAR:
+        return False
+    twins = twin_columns(graph, slot.column)
+    return measure_named_after(graph, twins, value, question)
+
+
+def _slot_distance(
+    slot: ValueSlot, value: Value, question: str, graph: Graph | None
+) -> int:
+    """Return the gap from the value to the nearest name of the slot's column."""
+    words = value_span(value)
+    column = slot.column.column
+    noun = counted_noun(column)
+    names = [name for name in slot_names(slot) if name != noun]
+    return min(
+        nearest_mention(question, names, words),
+        counted_noun_distance(question, column, words),
+        group_frame_gap(question, graph, slot.column, words),
+    )
 
 
 def slot_names(slot: ValueSlot) -> tuple[str, ...]:

@@ -4,8 +4,12 @@ import pytest
 
 from brutal_sql.graph import ColumnRole, EntityAttribute, EntityNode, Graph, TableColumn
 from brutal_sql.runtime.hints import MatchedWords
+from brutal_sql.runtime.operators import WhereOperator
+from brutal_sql.runtime.operators.select_items import output_items
 from brutal_sql.runtime.operators.test_where import (
+    COUNT_BY_CUSTOMER,
     FULL_ORDERS,
+    shop_graph,
     where_parameters,
 )
 from brutal_sql.runtime.operators.test_where_binding import OPEN
@@ -13,12 +17,20 @@ from brutal_sql.runtime.operators.test_where_counted_nouns import (
     applies,
     counted_graph,
 )
-from brutal_sql.runtime.operators.where_columns import attribute_distance, value_span
+from brutal_sql.runtime.operators.where_columns import (
+    attribute_distance,
+    is_count_item,
+    measure_named_after,
+    twin_columns,
+    value_span,
+)
 from brutal_sql.runtime.operators.where_nouns import (
     FAR,
     counted_noun_distance,
+    counts_a_table,
     group_frame_gap,
     group_word,
+    is_money,
     name_pattern,
 )
 
@@ -154,3 +166,90 @@ def test_attribute_distance_of_a_column_not_in_the_graph_is_far() -> None:
     assert (
         attribute_distance(question, counted_graph(), missing, span_of(question)) == FAR
     )
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "customers whose orders are over $100",
+        "customers with orders over $100",
+        "customers with more than $100 orders",
+        "customers with orders more than 1.5",
+        "customers with orders over 100 total amount",
+        "customers with orders over 100 in total amount",
+    ],
+)
+def test_money_or_a_measure_as_near_never_binds_a_count(question: str) -> None:
+    assert not applies(OPEN, question), question
+
+
+def test_is_money_reads_a_currency_sign_or_a_decimal() -> None:
+    graph = counted_graph()
+    for question in ("over $100", "over € 100", "over 7.50"):
+        value = where_parameters(question, graph)["value"]
+        assert is_money(question, value), question
+    for question in ("over 100", "more than 1 orders"):
+        value = where_parameters(question, graph)["value"]
+        assert not is_money(question, value), question
+        assert not is_money(None, value)
+
+
+def test_counts_a_table_reads_a_table_right_after_the_value() -> None:
+    graph = shop_graph()
+    for question in (
+        "customers with more than 1 total orders",
+        "customers with more than 1 orders",
+        "more than 1 order",
+        "more than 2 placed customers",
+    ):
+        assert counts_a_table(question, graph, span_of(question)), question
+    for question in (
+        "total amount over 100 for orders",
+        "customers with more than 3 big orders",
+        "orders with total amount more than 100",
+        "orders with more than 1 ordersx",
+    ):
+        assert not counts_a_table(question, graph, span_of(question)), question
+
+
+def test_a_counted_table_refuses_a_plain_measure() -> None:
+    graph = shop_graph()
+    for question in (
+        "customers with more than 1 total orders",
+        "customers with more than 1 placed orders",
+    ):
+        parameters = where_parameters(question, graph)
+        assert not WhereOperator(graph).applies_to(FULL_ORDERS, parameters), question
+    named = where_parameters("orders with total amount more than 100", graph)
+    assert WhereOperator(graph).applies_to(FULL_ORDERS, named)
+
+
+def test_is_count_item_and_twin_columns() -> None:
+    graph = counted_graph()
+    items = output_items(graph, FULL_ORDERS)
+    assert not any(is_count_item(item) for item in items)
+    assert is_count_item(output_items(graph, COUNT_BY_CUSTOMER)[-1])
+    assert twin_columns(None, COUNT_ORDERS) == {COUNT_ORDERS}
+    assert twin_columns(graph, COUNT_ORDERS) == {COUNT_ORDERS}
+
+
+def test_an_unclear_negation_filters_nothing() -> None:
+    graph = shop_graph()
+    unclear = where_parameters("orders with total amount not much over 7", graph)
+    assert not WhereOperator(graph).applies_to(FULL_ORDERS, unclear)
+    clear = where_parameters("orders with total amount not over 7", graph)
+    built, values = WhereOperator(graph).apply_with_values(FULL_ORDERS, clear)
+    assert values == {"value1": 7}
+    assert built.value_slots[-1].operators == ("<=",)
+
+
+def test_measure_named_after_looks_only_after_the_value() -> None:
+    graph = counted_graph()
+    shown = {COUNT_ORDERS}
+    after = "customers with orders over 100 in total amount"
+    value = where_parameters(after, graph)["value"]
+    assert measure_named_after(graph, shown, value, after)
+    before = "total amount of customers with orders over 100"
+    value = where_parameters(before, graph)["value"]
+    assert not measure_named_after(graph, shown, value, before)
+    assert not measure_named_after(None, shown, value, after)

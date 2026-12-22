@@ -39,6 +39,7 @@ from brutal_sql.runtime.answer import (
 )
 from brutal_sql.runtime.pipeline import expand_candidates
 from brutal_sql.runtime.pipeline_model import PipelineLimits
+from brutal_sql.runtime.values import plain_question
 from brutal_sql.scoring import (
     DEFAULT_MIN_SCORE,
     DEFAULT_TOP_K,
@@ -60,6 +61,14 @@ ANSWERED = "answered"
 
 CANNOT_ANSWER = "cannot_answer"
 """Status of an Answer whose best score is below min_score: no candidate fits."""
+OPERATOR_ERRORS = (
+    OperatorError,
+    AnswerError,
+    EmbeddingError,
+    CandidateError,
+    SqlBuildError,
+)
+"""The errors applying the operators may raise, wrapped in ProcessingError."""
 
 
 @dataclass(frozen=True)
@@ -160,27 +169,32 @@ def answer_with_operators(
     to PipelineLimits(). Raises ProcessingError (with the cause chained) for
     every input answer refuses, a limits that is not PipelineLimits, and a
     question the operators or the encoder cannot handle.
+    "under 7" is answered as "less than 7" (values.plain_question); an
+    unclear negation ("not much over 7") makes it CANNOT_ANSWER (ANT-123).
     """
     _require_limits(limits)
+    question, unclear = _plain_question(prepared, question)
     retrieved = answer(prepared, question, k, min_score=min_score)
     hints = read_hints(question)
     try:
         scored = _scored_versions(prepared, question, hints, retrieved, limits)
         chosen = choose_version(scored)
-    except (
-        OperatorError,
-        AnswerError,
-        EmbeddingError,
-        CandidateError,
-        SqlBuildError,
-    ) as error:
+    except OPERATOR_ERRORS as error:
         raise ProcessingError(
             f"cannot apply the operators on schema {prepared.schema!r}: {error}"
         ) from error
-    status = retrieved.status if _covers(chosen, hints) else CANNOT_ANSWER
+    covered = _covers(chosen, hints) and not unclear
+    status = retrieved.status if covered else CANNOT_ANSWER
     chosen = chosen if status == ANSWERED else None
     _log_choice(prepared.schema, chosen, len(scored), status)
     return Answer(status, retrieved.matches, chosen, tuple(scored))
+
+
+def _plain_question(prepared: object, question: object) -> tuple[object, bool]:
+    """Return values.plain_question, or input answer refuses as it is."""
+    if not isinstance(prepared, PreparedSchema) or not isinstance(question, str):
+        return question, False
+    return plain_question(question, prepared.graph)
 
 
 def _covers(chosen: ChosenVersion | None, hints: list[Hint]) -> bool:

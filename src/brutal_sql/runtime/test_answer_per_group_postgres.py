@@ -6,6 +6,7 @@ ROW_NUMBER SQL does, and never the single earliest order overall; "over" and
 `docker compose up -d`.
 """
 
+import re
 from pathlib import Path
 
 import pytest
@@ -100,30 +101,71 @@ def test_other_per_group_superlatives_are_per_customer_or_refused(
     assert order_ids(joins_shop_schema, result) == expected
 
 
-def test_over_binds_greater_than_end_to_end(
-    prepared: PreparedSchema, joins_shop_schema: ConnectionSettings
+@pytest.mark.parametrize(
+    ("question", "condition"),
+    [
+        ("orders with total amount over 7", "> 7"),
+        ("orders with total amount above 7", "> 7"),
+        ("orders with total amount more than 7", "> 7"),
+        ("orders with total amount under 7", "< 7"),
+        ("orders with total amount below 7", "< 7"),
+        ("orders with total amount less than 7", "< 7"),
+        ("orders with total amount not over 7", "<= 7"),
+        ("orders with total amount isn't over 7", "<= 7"),
+        ("orders with total amount never over 7", "<= 7"),
+        ("orders with total amount not  over 7", "<= 7"),
+        ("orders with total amount not under 7", ">= 7"),
+    ],
+)
+def test_comparison_words_give_the_hand_written_rows(
+    prepared: PreparedSchema,
+    joins_shop_schema: ConnectionSettings,
+    question: str,
+    condition: str,
 ) -> None:
-    for question in (
-        "orders with total amount over 7",
-        "orders with total amount above 7",
-    ):
-        result = answer(prepared, question)
-        assert result.status == ANSWERED, question
-        assert result.chosen is not None
-        assert dict(result.chosen.version.bound_values) == {"value1": 7}
-        assert order_ids(joins_shop_schema, result) == [11], question
+    result = answer(prepared, question)
+    assert result.status == ANSWERED, question
+    expected = by_hand(
+        joins_shop_schema, f"SELECT id FROM {S}.orders WHERE total_amount {condition}"
+    )
+    assert order_ids(joins_shop_schema, result) == expected, question
 
 
-def test_under_binds_less_than_end_to_end(prepared: PreparedSchema) -> None:
+def test_under_is_answered_exactly_as_less_than(prepared: PreparedSchema) -> None:
+    under = answer(prepared, "orders with total amount under 7")
+    less = answer(prepared, "orders with total amount less than 7")
+    assert under.chosen is not None and less.chosen is not None
+    assert under.chosen.query == less.chosen.query
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "orders with total amount not much over 7",
+        "orders with total amount isn't really under 7",
+    ],
+)
+def test_an_unclear_negation_is_refused(
+    prepared: PreparedSchema, question: str
+) -> None:
+    result = answer(prepared, question)
+    assert result.status == CANNOT_ANSWER
+    assert result.chosen is None
+
+
+def test_a_count_of_orders_never_filters_total_amount(prepared: PreparedSchema) -> None:
+    """The prepared graph has no derived count nodes, so "1 total orders"
+    cannot be a count slot here; it must not become total_amount > 1."""
     for question in (
-        "orders with total amount under 7",
-        "orders with total amount below 7",
+        "customers with more than 1 total orders",
+        "customers with more than 1 placed orders",
+        "customers with more than 1 orders",
     ):
         result = answer(prepared, question)
-        assert result.status == ANSWERED, question
-        assert result.chosen is not None
-        assert "< %(value1)s" in result.chosen.query.sql, question
-        assert "= %(value1)s" not in result.chosen.query.sql, question
+        if result.chosen is None:
+            continue
+        sql = result.chosen.query.sql
+        assert not re.search(r'"total_amount"\)? >', sql), question
 
 
 def test_correctly_answered_questions_still_are(prepared: PreparedSchema) -> None:

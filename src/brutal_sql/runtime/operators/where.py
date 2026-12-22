@@ -18,7 +18,8 @@ M5.11) is never filtered: the window is computed after WHERE and HAVING, so
 a filter would change it (every share would become 1).
 
 A value-slot candidate whose value is still a blank gets the value bound to
-its own slot instead (where_binding.py).
+its own slot instead (where_binding.py). A value with an unclear negation
+("not much over 7", value_comparisons.has_unclear_negation) filters nothing.
 
 The values to bind travel with the rewrite (Rewrite.bound_values), so
 apply_with_values returns the new candidate and its values together:
@@ -47,6 +48,7 @@ from brutal_sql.runtime.operators.sql_clauses import (
 from brutal_sql.runtime.operators.where_binding import bind_open_slot, has_open_slot
 from brutal_sql.runtime.operators.where_columns import choose_column
 from brutal_sql.runtime.operators.where_filter import build_filter, next_slot_number
+from brutal_sql.runtime.value_comparisons import has_unclear_negation
 from brutal_sql.runtime.value_model import Value
 
 
@@ -91,6 +93,8 @@ class WhereOperator(Operator):
         require_operator_input(candidate, parameters)
         value, question = read_parameters(parameters)
         if value is None or selects_a_window(candidate.sql_template):
+            return None
+        if question is not None and has_unclear_negation(question, value):
             return None
         if has_open_slot(candidate):
             return bind_open_slot(candidate, value, question, self._graph)

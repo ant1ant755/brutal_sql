@@ -22,7 +22,11 @@ from collections.abc import Sequence
 from brutal_sql.graph import Graph
 from brutal_sql.runtime.hints import Hint, read_hints
 from brutal_sql.runtime.operator import OperatorError
-from brutal_sql.runtime.value_comparisons import pair_comparisons
+from brutal_sql.runtime.value_comparisons import (
+    has_unclear_negation,
+    pair_comparisons,
+    plain_comparisons,
+)
 from brutal_sql.runtime.value_dates import find_dates
 from brutal_sql.runtime.value_enums import find_enum_values
 from brutal_sql.runtime.value_model import Value, overlaps
@@ -48,6 +52,19 @@ def extract_values(
         claimed += [value for value in found if not _overlaps_any(value, claimed)]
     claimed.sort(key=lambda value: (value.words.start, str(value.value)))
     return pair_comparisons(question, claimed, hints)
+
+
+def plain_question(question: str, graph: Graph) -> tuple[str, bool]:
+    """Return question with "over" / "under" before a number written as the
+    hint words they mean, and whether one has an unclear negation.
+
+    "orders with total amount under 7" gives ("orders with total amount
+    less than 7", False); "total amount not much over 7" gives it unchanged
+    and True. Raises OperatorError as extract_values does.
+    """
+    values = extract_values(question, graph)
+    unclear = any(has_unclear_negation(question, value) for value in values)
+    return plain_comparisons(question, values), unclear
 
 
 def _checked_input(

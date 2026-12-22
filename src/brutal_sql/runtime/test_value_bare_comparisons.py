@@ -6,8 +6,13 @@ import pytest
 
 from brutal_sql.runtime import extract_values
 from brutal_sql.runtime.operators.test_where import shop_graph
-from brutal_sql.runtime.value_comparisons import pair_bare_comparison
+from brutal_sql.runtime.value_comparisons import (
+    has_unclear_negation,
+    pair_bare_comparison,
+    plain_comparisons,
+)
 from brutal_sql.runtime.value_model import Value, ValueKind
+from brutal_sql.runtime.values import plain_question
 
 
 def comparisons(question: str) -> list[tuple[object, str | None, str | None]]:
@@ -59,7 +64,6 @@ def test_a_bare_word_never_pairs_a_date() -> None:
         "orders over the past 30 days",
         "turnover 10",
         "overall 10",
-        "orders not over 10",
         "underpaid 10",
         "orders above average 10",
     ],
@@ -92,3 +96,75 @@ def test_pair_bare_comparison_returns_a_value_without_a_word_unchanged() -> None
     words = extract_values("orders 3", shop_graph())[0].words
     value = Value(ValueKind.NUMBER, 3, words)
     assert pair_bare_comparison("orders 3", value) is value
+
+
+@pytest.mark.parametrize(
+    ("question", "comparison"),
+    [
+        ("orders with total amount not over 7", "<="),
+        ("orders with total amount not  over 7", "<="),
+        ("orders with total amount isn't over 7", "<="),
+        ("orders with total amount isn\u2019t above 7", "<="),
+        ("orders with total amount never over 7", "<="),
+        ("orders with total amount not under 7", ">="),
+        ("orders with total amount never below 7", ">="),
+    ],
+)
+def test_a_negation_right_before_turns_the_comparison_around(
+    question: str, comparison: str
+) -> None:
+    (value,) = extract_values(question, shop_graph())
+    assert value.comparison == comparison
+    assert not has_unclear_negation(question, value)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "orders with total amount not much over 7",
+        "orders with total amount isn't really over 7",
+        "orders with total amount never quite under 7",
+        "orders with no total amount over 7",
+    ],
+)
+def test_a_negation_a_word_or_two_before_is_unclear_and_unpaired(question: str) -> None:
+    (value,) = extract_values(question, shop_graph())
+    assert value.comparison is None
+    assert has_unclear_negation(question, value)
+
+
+def test_has_unclear_negation_is_false_without_a_negation_or_a_bare_word() -> None:
+    for question in ("total amount over 7", "total amount not 7", "total amount 7"):
+        (value,) = extract_values(question, shop_graph())
+        assert not has_unclear_negation(question, value), question
+
+
+def test_plain_comparisons_writes_the_hint_words() -> None:
+    for question, plain in (
+        ("orders with total amount under 7", "orders with total amount less than 7"),
+        ("orders with total amount over $7", "orders with total amount more than $7"),
+        ("total amount isn't over 7", "total amount at most 7"),
+        ("total amount never below 7", "total amount at least 7"),
+    ):
+        values = extract_values(question, shop_graph())
+        assert plain_comparisons(question, values) == plain
+
+
+def test_plain_comparisons_leaves_other_words_alone() -> None:
+    for question in (
+        "total amount more than 7",
+        "employees under manager 2",
+        "orders over March 2024",
+        "total amount not much over 7",
+    ):
+        values = extract_values(question, shop_graph())
+        assert plain_comparisons(question, values) == question
+
+
+def test_plain_question_reports_an_unclear_negation() -> None:
+    assert plain_question("total amount under 7", shop_graph()) == (
+        "total amount less than 7",
+        False,
+    )
+    unclear = "total amount not much over 7"
+    assert plain_question(unclear, shop_graph()) == (unclear, True)

@@ -37,7 +37,9 @@ from brutal_sql.runtime.operators.where_nouns import (
     FAR,
     counted_noun,
     counted_noun_distance,
+    counts_a_table,
     group_frame_gap,
+    is_money,
     name_pattern,
     resolves_tie,
 )
@@ -73,10 +75,18 @@ def choose_column(
     question is the text the value came from; without it the first fitting
     column in output order is chosen. With graph and question, None is also
     returned when the question names a graph column the output lacks
-    nearer to the value (named_elsewhere), or when a count column ties with
-    another count column of the same noun (is_unresolved_tie).
+    nearer to the value (named_elsewhere), when a count column ties with
+    another count column of the same noun (is_unresolved_tie), or when a
+    table named right after the value says rows are counted and the column
+    is no count ("more than 1 total orders"). A money value never filters a
+    count (where_nouns.is_money).
     """
-    fitting = [item for item in items if fits(item, value)]
+    money = is_money(question, value)
+    fitting = [
+        item
+        for item in items
+        if fits(item, value) and not (money and is_count_item(item))
+    ]
     if not fitting:
         return None
     ranked = [
@@ -89,7 +99,25 @@ def choose_column(
         return None
     if is_unresolved_tie(graph, best.column, value, question, distance):
         return None
-    return best
+    return None if _counts_rows_instead(best, value, question, graph) else best
+
+
+def is_count_item(item: OutputItem) -> bool:
+    """Return True if the output column counts rows: a COUNT aggregate or a
+    derived count column (count_orders)."""
+    if item.is_aggregate and item.name.startswith(COUNT_PREFIX):
+        return True
+    return counted_noun(item.column.column) is not None
+
+
+def _counts_rows_instead(
+    item: OutputItem, value: Value, question: str | None, graph: Graph | None
+) -> bool:
+    """Return True if item is no count but a table named after the value
+    says the value counts rows (where_nouns.counts_a_table)."""
+    if graph is None or question is None or is_count_item(item):
+        return False
+    return counts_a_table(question, graph, value_span(value))
 
 
 def named_elsewhere(
@@ -100,16 +128,47 @@ def named_elsewhere(
     distance: int = FAR,
 ) -> bool:
     """Return True if the question names, nearer the value than distance, a
-    graph column of the value's role other than the shown columns."""
+    graph column of the value's role other than the shown columns. A count
+    column never claims a money value (where_nouns.is_money)."""
     role = KIND_ROLES.get(value.kind)
     if graph is None or question is None or role is None:
         return False
+    money = is_money(question, value)
     others = [
         attribute_distance(question, graph, column, value_span(value))
         for column in _role_columns(graph, role)
-        if column not in shown
+        if column not in shown and not (money and counted_noun(column.column))
     ]
     return min(others, default=FAR) < distance
+
+
+def measure_named_after(
+    graph: Graph | None,
+    shown: Collection[TableColumn],
+    value: Value,
+    question: str,
+) -> bool:
+    """Return True if the question names a graph measure other than the shown
+    columns anywhere after the value ("... over 100 in total amount")."""
+    if graph is None:
+        return False
+    names = [
+        name
+        for column in _role_columns(graph, ColumnRole.MEASURE)
+        if column not in shown
+        for name in _attribute_names(_attribute(graph, column))
+    ]
+    end = value_span(value).end
+    return any(start >= end for start, _ in mention_spans(question, names))
+
+
+def twin_columns(graph: Graph | None, column: TableColumn) -> set[TableColumn]:
+    """Return column and every graph measure with the same column name
+    (count_order_items by order and by product)."""
+    if graph is None:
+        return {column}
+    measures = _role_columns(graph, ColumnRole.MEASURE)
+    return {column, *(other for other in measures if other.column == column.column)}
 
 
 def _role_columns(graph: Graph, role: ColumnRole) -> list[TableColumn]:
@@ -165,8 +224,10 @@ def value_span(value: Value) -> MatchedWords:
     return MatchedWords(words.text, start, end)
 
 
-def _attribute_names(attribute: EntityAttribute) -> tuple[str, ...]:
+def _attribute_names(attribute: EntityAttribute | None) -> tuple[str, ...]:
     """Return the words a question may use to name a graph attribute."""
+    if attribute is None:
+        return ()
     return (readable_name(attribute.readable_name), readable_name(attribute.name))
 
 

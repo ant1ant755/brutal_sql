@@ -21,8 +21,19 @@ them, with the same gap, takes its comparison (ANT-123):
 
 A value already paired by a WHERE hint keeps that comparison. Only numbers
 are paired: "orders over March 2024" keeps meaning during March, and an
-enum label can only be equal to a column. "not over 10" is
-left unpaired: no hint reads negation.
+enum label can only be equal to a column.
+
+A negation right before the word ("not", "never", "no" or a word ending
+in "n't", with any spaces) turns it around: "not over 7" is "<=" 7 and
+"isn't under 7" is ">=" 7, with the negation in the comparison words. A
+negation one or two words before it ("not much over 7") is unclear: the
+value is left unpaired
+and has_unclear_negation says so, so WHERE does not apply and the question
+is refused, never bound "=" or the opposite comparison.
+
+plain_comparisons rewrites the paired words as the hint words they mean
+("under 7" -> "less than 7", "not over 7" -> "at most 7"), so a question is
+scored exactly as its "less than" form is.
 Which end of a date range a comparison uses is the WHERE operator's choice.
 """
 
@@ -37,11 +48,18 @@ GAP = re.compile(r"[\s$€£]*")
 BETWEEN_LINK = re.compile(r"\s+and\s+", re.IGNORECASE)
 BARE_COMPARISONS = {"over": ">", "above": ">", "under": "<", "below": "<"}
 """Words that compare only the value right after them."""
+NEGATED_COMPARISONS = {">": "<=", "<": ">="}
+"""What a negated bare word means: "not over" is "<=", "not under" ">="."""
 BARE_WORD = re.compile(
-    r"(?<!\w)(?<!not )(" + "|".join(BARE_COMPARISONS) + r")" + GAP.pattern + r"$",
+    r"(?<!\w)(" + "|".join(BARE_COMPARISONS) + r")" + GAP.pattern + r"$",
     re.IGNORECASE,
 )
-"""A bare comparison word right at the end of the text; "not over" is none."""
+"""A bare comparison word right at the end of the text."""
+NEGATION = r"(?<!\w)(?:not|never|no|\w+n['\u2019]t)"
+NEGATION_RIGHT_BEFORE = re.compile(NEGATION + r"\s+$", re.IGNORECASE)
+NEGATION_NEARBY = re.compile(NEGATION + r"(?:\s+[\w'-]+){1,2}\s+$", re.IGNORECASE)
+"""A negation one or two words before a bare word: unclear, so refused."""
+PLAIN_WORDS = {">": "more than", "<": "less than", ">=": "at least", "<=": "at most"}
 
 
 def where_comparisons(hints: Sequence[Hint]) -> list[tuple[str, MatchedWords]]:
@@ -78,18 +96,70 @@ def pair_comparisons(
 def pair_bare_comparison(question: str, value: Value) -> Value:
     """Return value paired with the "over" / "under" word right before it.
 
-    A value with a comparison, a value that is not a number, or one with no
-    such word right before it (only spaces or a currency sign between) is
-    returned as it is.
+    A negation right before the word turns the comparison around. A value
+    with a comparison, a value that is not a number, one with no such word
+    right before it (only spaces or a currency sign between), or one with
+    an unclear negation (has_unclear_negation) is returned as it is.
     """
-    if value.comparison is not None or value.kind is not ValueKind.NUMBER:
-        return value
-    match = BARE_WORD.search(question[: value.words.start])
+    match = _bare_word(question, value)
     if match is None:
         return value
-    word = match.group(1)
-    words = MatchedWords(word, match.start(1), match.end(1))
-    return value.with_comparison(BARE_COMPARISONS[word.lower()], words)
+    comparison = BARE_COMPARISONS[match.group(1).lower()]
+    start = match.start(1)
+    negation = NEGATION_RIGHT_BEFORE.search(question[:start])
+    if negation is not None:
+        comparison, start = NEGATED_COMPARISONS[comparison], negation.start()
+    elif NEGATION_NEARBY.search(question[:start]):
+        return value
+    words = MatchedWords(question[start : match.end(1)], start, match.end(1))
+    return value.with_comparison(comparison, words)
+
+
+def _bare_word(question: str, value: Value) -> re.Match[str] | None:
+    """Return the bare word right before an unpaired number, or None."""
+    if value.comparison is not None or value.kind is not ValueKind.NUMBER:
+        return None
+    return BARE_WORD.search(question[: value.words.start])
+
+
+def has_unclear_negation(question: str, value: Value) -> bool:
+    """Return True if a negation one or two words before the value's bare
+    word leaves it unpaired ("not much over 7"): such a value must not be
+    bound at all."""
+    match = _bare_word(question, value)
+    if match is None:
+        return False
+    before = question[: match.start(1)]
+    return not NEGATION_RIGHT_BEFORE.search(before) and bool(
+        NEGATION_NEARBY.search(before)
+    )
+
+
+def plain_comparisons(question: str, values: Sequence[Value]) -> str:
+    """Return question with each paired bare word written as its hint words.
+
+    "orders with total amount under 7" gives "orders with total amount less
+    than 7"; words a WHERE hint paired, and values with no comparison, stay.
+    """
+    spans = sorted(
+        (
+            (value.comparison_words, PLAIN_WORDS[value.comparison])
+            for value in values
+            if value.comparison_words is not None
+            and value.comparison in PLAIN_WORDS
+            and _is_bare(value.comparison_words.text)
+        ),
+        key=lambda span: span[0].start,
+    )
+    for words, plain in reversed(spans):
+        question = question[: words.start] + plain + question[words.end :]
+    return question
+
+
+def _is_bare(text: str) -> bool:
+    """Return True if comparison words end with a bare comparison word."""
+    words = text.split()
+    return bool(words) and words[-1].lower() in BARE_COMPARISONS
 
 
 def _values_after(
