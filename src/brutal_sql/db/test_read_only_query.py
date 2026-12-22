@@ -85,3 +85,20 @@ def test_a_refused_statement_never_reaches_a_connection(sql: str) -> None:
 
 def test_rows_are_not_truncated_by_default() -> None:
     assert QueryRows(("id",), ((1,),)).truncated is False
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [{"a'": 1}, {'a"': 1}, {"1a": 1}, {"a b": 1}, {"": 1}, {1: 1}, {"a)s": 1}],
+)
+def test_refuses_parameter_names_that_are_not_plain_identifiers(
+    parameters: dict,
+) -> None:
+    with pytest.raises(ReadOnlyQueryError, match="parameter names must be plain"):
+        run_read_only(NOWHERE, "SELECT 1", parameters)
+
+
+@pytest.mark.parametrize("sql", ["SELECT %(a')s", "SELECT 5 % 2", "SELECT %(a)d"])
+def test_a_stray_percent_is_refused_before_any_connection(sql: str) -> None:
+    with pytest.raises(RefusedStatementError, match="placeholders"):
+        run_read_only(NOWHERE, sql)

@@ -48,7 +48,10 @@ from brutal_sql.db.read_only_errors import (
     ReadOnlyViolationError,
     RefusedStatementError,
 )
-from brutal_sql.db.statement_guard import require_read_only_statement
+from brutal_sql.db.statement_guard import (
+    PLACEHOLDER_NAME,
+    require_read_only_statement,
+)
 from brutal_sql.errors import SanitizedDriverError
 
 logger = logging.getLogger(__name__)
@@ -213,6 +216,18 @@ def _connect_error(
     return ReadOnlyQueryError(message)
 
 
+def _require_parameters(parameters: object) -> None:
+    """Raise ReadOnlyQueryError unless parameters is None or a mapping whose
+    keys are all placeholder names ([A-Za-z_][A-Za-z0-9_]*)."""
+    if parameters is None:
+        return
+    if not isinstance(parameters, Mapping):
+        raise ReadOnlyQueryError("parameters must be a mapping of names to values")
+    for key in parameters:
+        if not isinstance(key, str) or not PLACEHOLDER_NAME.fullmatch(key):
+            raise ReadOnlyQueryError("parameter names must be plain identifiers")
+
+
 def _checked_input(
     sql: object,
     parameters: object,
@@ -223,8 +238,7 @@ def _checked_input(
     """Return the _Run fields after checking every input."""
     if not isinstance(sql, str) or not sql.strip():
         raise ReadOnlyQueryError("sql must be a non-empty string")
-    if parameters is not None and not isinstance(parameters, Mapping):
-        raise ReadOnlyQueryError("parameters must be a mapping of names to values")
+    _require_parameters(parameters)
     is_number = isinstance(timeout_seconds, Real) and not isinstance(
         timeout_seconds, bool
     )

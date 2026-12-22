@@ -144,7 +144,9 @@ def test_an_answer_without_operators_has_no_chosen_version() -> None:
     assert plain.chosen is None and plain.versions == () and plain.final_score is None
 
 
-def bare_version(question: str, matches: list, *args: object, **kwargs: object):
+def bare_version(
+    question: str, matches: list, *args: object, **kwargs: object
+) -> list[Version]:
     """The first match with no operator applied."""
     base = matches[0]
     return [Version(base.candidate, (base,), not_applicable=("where",))]
@@ -152,7 +154,7 @@ def bare_version(question: str, matches: list, *args: object, **kwargs: object):
 
 def order_limit_on_latest_2(
     question: str, matches: list, *args: object, **kwargs: object
-) -> list:
+) -> list[Version]:
     """The first match with an order_limit step on "latest 2" (0..8)."""
     base = matches[0]
     step = Step("order_limit", (MatchedWords("latest 2", 0, 8),))

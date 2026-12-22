@@ -7,6 +7,10 @@ Postgres's lexer (comments, escape strings and dollar quotes each read
 differently from any simple scanner); it refuses everything that would need
 one, first, then checks what is left:
 
+0. A "%" anywhere except as part of exactly %(identifier)s (identifier
+   [A-Za-z_][A-Za-z0-9_]*). psycopg reads the whole %(...)s as one
+   placeholder, so a quote inside one (%(a')s) would read differently
+   here; this check runs before anything else, literals included.
 1. Refused characters, anywhere: "--" and "/*" (comments), "$" (dollar
    quotes, $n parameters), a backslash, an E'...' or U&... prefix (escape
    and Unicode strings), any non-ASCII character, and any control
@@ -42,6 +46,9 @@ _REFUSED_TEXT = (
     ("$", "a '$'"),
     ("\\", "a backslash"),
 )
+PLACEHOLDER_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+"""What a %(name)s placeholder name, and so a parameter key, must match."""
+_PLACEHOLDER = re.compile(r"%\([A-Za-z_][A-Za-z0-9_]*\)s")
 _STRING_PREFIX = re.compile(r"(?<![A-Za-z0-9_])(?:[eE]'|[uU]&)")
 _CONTROL_OR_NON_ASCII = re.compile(r"[^\x20-\x7e\n\t]")
 _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -80,6 +87,10 @@ def refuse_unsafe_text(sql: object) -> None:
     """
     if not isinstance(sql, str):
         raise RefusedStatementError("sql must be a string")
+    if "%" in _PLACEHOLDER.sub("", sql):
+        raise RefusedStatementError(
+            "a generated statement holds '%' only in %(name)s placeholders"
+        )
     for text, what in _REFUSED_TEXT:
         if text in sql:
             raise RefusedStatementError(f"a generated statement never holds {what}")

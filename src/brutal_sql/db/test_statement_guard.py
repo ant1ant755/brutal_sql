@@ -30,6 +30,7 @@ ACCEPTED = [
     'SELECT "orders"."updated_at" FROM "orders"',
     "SELECT 1\n\tFROM t",
     "SELECT 'he' AS name, 'ue' AS other",
+    "SELECT %(value1)s, %(value_2)s, %(_x)s FROM t WHERE a = %(value1)s",
 ]
 NO_COMMENT = "never holds a '--' comment"
 NO_BLOCK = "never holds a '/\\*' comment"
@@ -37,6 +38,7 @@ NO_DOLLAR = "never holds a '\\$'"
 NO_BACKSLASH = "never holds a backslash"
 NO_PREFIX = "never holds an E'...' or U& string"
 ASCII_ONLY = "only printable ASCII"
+PLACEHOLDERS_ONLY = "'%' only in %\\(name\\)s placeholders"
 REFUSED = [
     ("COPY (SELECT 1) TO PROGRAM 'touch /tmp/ant106'", "not COPY"),
     ("COPY (SELECT 1) TO '/tmp/ant106.csv'", "not COPY"),
@@ -58,6 +60,24 @@ REFUSED = [
     ("   ", "exactly one statement"),
     ("SELECT 'unclosed", "unclosed quote"),
     ('SELECT "unclosed', "unclosed quote"),
+    # Final review: a quote inside a placeholder name; any other "%".
+    ("SELECT %(a')s; COPY (SELECT 1) TO PROGRAM 'x'; SELECT %(b')s", PLACEHOLDERS_ONLY),
+    (
+        "WITH d AS (SELECT %(a')s), e AS (DELETE FROM t RETURNING 1) SELECT %(b')s",
+        PLACEHOLDERS_ONLY,
+    ),
+    ("SELECT %(a')s AS x INTO TEMP probe_t FROM (SELECT %(b')s) s", PLACEHOLDERS_ONLY),
+    (
+        'WITH d AS (SELECT %(a")s), e AS (DELETE FROM t RETURNING 1) SELECT %(b")s',
+        PLACEHOLDERS_ONLY,
+    ),
+    ("SELECT 5 %% 2", PLACEHOLDERS_ONLY),
+    ("SELECT 5 % 2", PLACEHOLDERS_ONLY),
+    ("SELECT %(a)d", PLACEHOLDERS_ONLY),
+    ("SELECT %s", PLACEHOLDERS_ONLY),
+    ("SELECT %(1a)s", PLACEHOLDERS_ONLY),
+    ("SELECT %(a b)s", PLACEHOLDERS_ONLY),
+    ("SELECT 'a%' AS pattern", PLACEHOLDERS_ONLY),
     # Comments are refused outright, wherever they are.
     ("-- hidden\nDELETE FROM t", NO_COMMENT),
     ("SELECT 1 -- a comment", NO_COMMENT),
