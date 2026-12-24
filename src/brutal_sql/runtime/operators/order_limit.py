@@ -23,7 +23,10 @@ ROWS WITH TIES keeps every row equal to the n-th, so "the customer with the
 most orders" lists all tied customers instead of dropping some silently.
 NULLS LAST keeps rows with no value at the end in both directions.
 
-With no "hint", or no column to sort by, the operator does not apply.
+With no "hint", or no column to sort by, the operator does not apply. Nor
+does it for a hint with no n when the question says "per X" ("earliest
+order per customer"): that asks for a row per group, which one LIMIT over
+all rows never gives (each_words.py, ANT-123).
 """
 
 from dataclasses import dataclass
@@ -38,6 +41,7 @@ from brutal_sql.runtime.operator import (
     Rewrite,
     require_operator_input,
 )
+from brutal_sql.runtime.operators.each_words import asks_per_group
 from brutal_sql.runtime.operators.order_columns import choose_sort_item
 from brutal_sql.runtime.operators.select_items import OutputItem
 from brutal_sql.runtime.operators.sql_clauses import (
@@ -125,6 +129,8 @@ class OrderLimitOperator(Operator):
         require_operator_input(candidate, parameters)
         request, question = read_order_parameters(parameters)
         if request is None or not is_plain_select(candidate.sql_template):
+            return None
+        if asks_per_group(request.hint, question):
             return None
         if has_ordering(candidate.sql_template):
             return None
