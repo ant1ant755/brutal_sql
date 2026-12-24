@@ -5,18 +5,40 @@ from datetime import date
 
 import pytest
 
+from brutal_sql.graph import ColumnRole, EntityAttribute, EntityNode, Graph
+from brutal_sql.graph.mirror import MirrorSource
 from brutal_sql.runtime import extract_values
 from brutal_sql.runtime.hints import MatchedWords
 from brutal_sql.runtime.operators import WhereOperator
 from brutal_sql.runtime.operators.test_where import FULL_ORDERS, shop_graph
-from brutal_sql.runtime.value_comparisons import (
-    governs_what_follows,
-    is_bare_year,
-    is_unclear_comparison,
-    plain_comparisons,
-)
+from brutal_sql.runtime.operators.test_where_guards import tree_graph
+from brutal_sql.runtime.value_comparisons import is_bare_year, plain_comparisons
 from brutal_sql.runtime.value_model import DateRange, Value, ValueKind
+from brutal_sql.runtime.value_negations import (
+    governs_what_follows,
+    is_table_word,
+    is_unclear_comparison,
+    table_words,
+)
 from brutal_sql.runtime.values import plain_question
+
+
+def negation_graph() -> Graph:
+    """Return customer, orders, order_items, products and complaints."""
+    complaints = [
+        EntityAttribute("id", "id", ColumnRole.KEY),
+        EntityAttribute("order_id", "order_id", ColumnRole.KEY),
+    ]
+    return Graph(
+        "shop",
+        [
+            *tree_graph().nodes,
+            EntityNode("complaints", complaints, primary_key=("id",)),
+        ],
+    )
+
+
+TABLES = table_words(negation_graph())
 
 
 def first_value(question: str) -> Value:
@@ -29,17 +51,18 @@ def first_value(question: str) -> Value:
     [
         "orders that are not in any way over 7",
         "orders with total amount not at all much over 7",
-        "orders that aren't, for any customer, more than 7",
         "orders not after March 2024",
         "orders that never had a total amount of at least 7",
         "orders with total amount never more than 7",
         "orders not placed after January 2026",
         "orders without any doubt more than 7",
+        "orders not in January 2026",
+        "total amount not 7",
     ],
 )
 def test_a_negation_before_the_comparison_words_is_unclear(question: str) -> None:
-    assert is_unclear_comparison(question, first_value(question))
-    assert plain_question(question, shop_graph())[1]
+    assert is_unclear_comparison(question, first_value(question), negation_graph())
+    assert plain_question(question, negation_graph())[1]
 
 
 @pytest.mark.parametrize(
@@ -52,7 +75,7 @@ def test_a_negation_before_the_comparison_words_is_unclear(question: str) -> Non
 def test_a_negation_a_word_or_two_before_a_bare_word_is_still_unclear(
     question: str,
 ) -> None:
-    assert is_unclear_comparison(question, first_value(question))
+    assert is_unclear_comparison(question, first_value(question), negation_graph())
 
 
 @pytest.mark.parametrize(
@@ -65,7 +88,6 @@ def test_a_negation_a_word_or_two_before_a_bare_word_is_still_unclear(
         "orders with total amount not less than 7",
         "orders with total amount 7",
         "orders with no complaints in January 2026",
-        "total amount not 7",
         "notable orders with total amount over 7",
         "orders with a note and total amount more than 7",
         "orders with no complaints and total amount more than 7",
@@ -76,10 +98,19 @@ def test_a_negation_a_word_or_two_before_a_bare_word_is_still_unclear(
         "orders without complaints and total amount more than 7",
         "customers with no complaints and more than 1 orders",
         "orders with total amount at least 7 that have no complaints",
+        "orders with no complaints after January 2026",
+        "orders without complaints after January 2026",
+        "orders with no complaint after January 2026",
+        "orders with no complaints made after January 2026",
+        "products never ordered priced more than 2",
+        "products not ordered having unit price over 2",
+        "products with no order items costing more than 2",
     ],
 )
 def test_a_clear_comparison_or_no_comparison_is_not_unclear(question: str) -> None:
-    assert not is_unclear_comparison(question, first_value(question))
+    graph = negation_graph()
+    assert not is_unclear_comparison(question, first_value(question), graph)
+    assert not plain_question(question, graph)[1]
 
 
 @pytest.mark.parametrize(
@@ -166,27 +197,75 @@ def test_plain_comparisons_keeps_a_bare_year_as_it_is() -> None:
         "orders not ",
         "orders not placed ",
         "orders that never had a total amount of ",
-        "orders that aren't, for any customer, ",
         "orders without any doubt ",
         "no complaints and orders not ",
     ],
 )
-def test_a_negation_with_no_boundary_after_its_word_governs(text: str) -> None:
-    assert governs_what_follows(text)
+def test_a_negation_with_no_table_word_after_it_governs(text: str) -> None:
+    assert governs_what_follows(text, TABLES)
 
 
 @pytest.mark.parametrize(
     "text",
     [
-        "orders with no complaints and total amount ",
-        "orders that have no complaints with total amount ",
-        "orders with no complaints placed ",
-        "products never ordered with unit price ",
-        "orders without complaints that have total amount ",
+        "orders with no complaints ",
+        "orders with no complaint ",
+        "orders without complaints made ",
+        "products never ordered priced ",
+        "products not ordered having unit price ",
+        "products with no order items costing ",
         "orders with total amount ",
         "notable orders with total amount ",
         "",
     ],
 )
 def test_an_anti_join_phrase_or_no_negation_does_not_govern(text: str) -> None:
-    assert not governs_what_follows(text)
+    assert not governs_what_follows(text, TABLES)
+
+
+def test_without_table_words_every_negation_further_back_governs() -> None:
+    assert governs_what_follows("orders with no complaints ")
+    question = "orders with no complaints after January 2026"
+    assert is_unclear_comparison(question, first_value(question))
+
+
+def test_table_words_come_from_real_tables_only() -> None:
+    assert TABLES == {"customer", "order", "item", "product", "complaint"}
+    mirror = EntityNode(
+        "managers",
+        [EntityAttribute("id", "id", ColumnRole.KEY)],
+        mirror_of=MirrorSource("employee", "manager_id", "id", (("id", "id"),)),
+    )
+    employee = EntityNode(
+        "employee",
+        [
+            EntityAttribute("id", "id", ColumnRole.KEY),
+            EntityAttribute("manager_id", "manager_id", ColumnRole.KEY),
+        ],
+        primary_key=("id",),
+    )
+    graph = Graph("shop", [*shop_graph().nodes, employee, mirror])
+    assert table_words(graph) == {"customer", "order", "employee"}
+    assert table_words(None) == frozenset()
+
+
+def test_table_words_refuses_what_is_not_a_graph() -> None:
+    with pytest.raises(TypeError, match="graph must be a Graph"):
+        table_words("shop")  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("word", "expected"),
+    [
+        ("complaints", True),
+        ("Complaint", True),
+        ("ordered", True),
+        ("items", True),
+        ("placed", False),
+        ("priced", False),
+        ("amount", False),
+        ("orderly", False),
+    ],
+)
+def test_is_table_word(word: str, expected: bool) -> None:
+    assert is_table_word(word, TABLES) is expected

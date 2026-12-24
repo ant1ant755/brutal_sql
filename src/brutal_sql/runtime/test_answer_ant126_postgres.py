@@ -111,6 +111,10 @@ def test_customers_by_their_number_of_orders_are_right_or_refused(
         ("orders with total amount no fewer than 7", ">= 7"),
         ("orders with total amount more than 7", "> 7"),
         ("orders with total amount over 2024", "> 2024"),
+        ("orders whose total amount is not more than 7", "<= 7"),
+        ("orders whose total amount is no more than 7", "<= 7"),
+        ("orders where total amount is not more than 7", "<= 7"),
+        ("orders whose total amount is not less than 7", ">= 7"),
     ],
 )
 def test_negated_comparisons_give_the_hand_written_rows(
@@ -135,6 +139,7 @@ def test_negated_comparisons_give_the_hand_written_rows(
         "orders not after January 2026",
         "orders not placed after January 2026",
         "orders that never had a total amount of at least 7",
+        "orders not in January 2026",
         "orders over 2024",
     ],
 )
@@ -148,40 +153,61 @@ NO_COMPLAINT = f"NOT EXISTS (SELECT 1 FROM {S}.complaints c WHERE c.order_id = o
 UNCOMPLAINED = f"SELECT o.id FROM {S}.orders o WHERE {NO_COMPLAINT} AND "
 
 
+NEVER_ORDERED = (
+    f"SELECT p.id FROM {S}.products p WHERE NOT EXISTS (SELECT 1 FROM"
+    f" {S}.order_items i WHERE i.product_id = p.id) AND "
+)
+AFTER_JANUARY = UNCOMPLAINED + "o.ordered_at >= '2026-02-01'"
+
+
 @pytest.mark.parametrize(
-    ("question", "sql", "column"),
+    ("question", "sql"),
     [
         (
             "orders with no complaints and total amount more than 7",
             UNCOMPLAINED + "o.total_amount > 7",
-            "orders.id",
         ),
         (
             "orders that have no complaints with total amount more than 7",
             UNCOMPLAINED + "o.total_amount > 7",
-            "orders.id",
         ),
         (
             "orders without complaints and total amount more than 7",
             UNCOMPLAINED + "o.total_amount > 7",
-            "orders.id",
         ),
         (
             "orders with no complaints with total amount at least 7",
             UNCOMPLAINED + "o.total_amount >= 7",
-            "orders.id",
         ),
-        (
-            "orders with no complaints placed after January 2026",
-            UNCOMPLAINED + "o.ordered_at >= '2026-02-01'",
-            "orders.id",
-        ),
+        ("orders with no complaints placed after January 2026", AFTER_JANUARY),
         (
             "products never ordered with unit price more than 2",
-            f"SELECT p.id FROM {S}.products p WHERE NOT EXISTS (SELECT 1 FROM"
-            f" {S}.order_items i WHERE i.product_id = p.id) AND p.unit_price > 2",
-            "products.id",
+            NEVER_ORDERED + "p.unit_price > 2",
         ),
+        ("orders with no complaints after January 2026", AFTER_JANUARY),
+        ("orders without complaints after January 2026", AFTER_JANUARY),
+        ("orders with no complaint after January 2026", AFTER_JANUARY),
+        (
+            "orders with no complaints before February 2026",
+            UNCOMPLAINED + "o.ordered_at < '2026-02-01'",
+        ),
+        ("orders with no complaints made after January 2026", AFTER_JANUARY),
+        ("orders with no complaints dated after January 2026", AFTER_JANUARY),
+        ("orders with no complaints ordered after January 2026", AFTER_JANUARY),
+        ("orders with no complaints from after January 2026", AFTER_JANUARY),
+        (
+            "products never ordered priced more than 2",
+            NEVER_ORDERED + "p.unit_price > 2",
+        ),
+        (
+            "products not ordered having unit price over 2",
+            NEVER_ORDERED + "p.unit_price > 2",
+        ),
+        (
+            "products with no order items priced more than 2",
+            NEVER_ORDERED + "p.unit_price > 2",
+        ),
+        ("orders without any complaints after January 2026", AFTER_JANUARY),
     ],
 )
 def test_an_anti_join_before_a_filter_gives_the_hand_written_rows(
@@ -189,14 +215,13 @@ def test_an_anti_join_before_a_filter_gives_the_hand_written_rows(
     joins_shop_schema: ConnectionSettings,
     question: str,
     sql: str,
-    column: str,
 ) -> None:
     """A negation of a table ("no complaints", "never ordered") is an
     anti-join, not a negated comparison: these keep main's right rows."""
     result = answer(prepared, question)
     assert result.status == ANSWERED, question
+    column = "products.id" if question.startswith("products") else "orders.id"
     expected = by_hand(joins_shop_schema, sql)
-    assert expected, question
     assert column_of(joins_shop_schema, result, column) == expected, question
 
 

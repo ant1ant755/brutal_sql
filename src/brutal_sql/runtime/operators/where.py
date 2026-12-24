@@ -20,7 +20,7 @@ a filter would change it (every share would become 1).
 A value-slot candidate whose value is still a blank gets the value bound to
 its own slot instead (where_binding.py). A value with an unclear negation
 ("not much over 7", "not after March 2024",
-value_comparisons.is_unclear_comparison) filters nothing.
+value_negations.is_unclear_comparison) filters nothing.
 
 A chosen column is still not filtered when where_guards.may_filter says
 no (ANT-126): an aggregate of a candidate with no GROUP BY ("7 orders"
@@ -56,8 +56,8 @@ from brutal_sql.runtime.operators.where_binding import bind_open_slot, has_open_
 from brutal_sql.runtime.operators.where_columns import choose_column
 from brutal_sql.runtime.operators.where_filter import build_filter, next_slot_number
 from brutal_sql.runtime.operators.where_guards import may_filter
-from brutal_sql.runtime.value_comparisons import is_unclear_comparison
 from brutal_sql.runtime.value_model import Value
+from brutal_sql.runtime.value_negations import is_unclear_comparison
 
 
 class WhereOperator(Operator):
@@ -102,7 +102,7 @@ class WhereOperator(Operator):
         value, question = read_parameters(parameters)
         if value is None or selects_a_window(candidate.sql_template):
             return None
-        if question is not None and is_unclear_comparison(question, value):
+        if question is not None and is_unclear_comparison(question, value, self._graph):
             return None
         if has_open_slot(candidate):
             return bind_open_slot(candidate, value, question, self._graph)
