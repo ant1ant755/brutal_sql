@@ -8,8 +8,8 @@ missing key, never a value.
 BRUTAL_SQL_READ_ONLY_ROLE is optional: a database role generated SQL runs as
 (SET LOCAL ROLE, see read_only_query.py). It is an extra layer, not a
 protection: a superuser POSTGRES_USER can switch back to itself. The real
-fix is a least-privilege login user (ANT-125). Unset, SQL runs as
-POSTGRES_USER.
+fix is the least-privilege login user that answers run as (ANT-125, see
+read_only_settings.py). Unset, SQL runs as the connecting user.
 """
 
 import os
