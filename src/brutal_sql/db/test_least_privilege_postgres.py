@@ -167,6 +167,7 @@ def test_copy_to_program_fails_through_the_runner_without_the_guard(
     monkeypatch.setattr(read_only_query, "require_read_only_statement", lambda s: None)
     with pytest.raises(ReadOnlyQueryError) as raised:
         run_read_only(reader_settings, "COPY (SELECT 1) TO PROGRAM 'true'")
+    assert "SQLSTATE 42601" in str(raised.value), "the cursor cannot DECLARE a COPY"
     assert_no_credentials(str(raised.value), reader_settings)
 
 

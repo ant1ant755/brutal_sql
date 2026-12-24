@@ -148,3 +148,16 @@ def test_main_reports_success_with_the_database_only(
     assert "127.0.0.1:1/no_database" in out and "shop, sales" in out
     leaked = any(secret in out for secret in SECRETS)
     assert not leaked, "the output must not hold a database username or password"
+
+
+def test_mask_every_credential_leaves_no_part_of_a_longer_name() -> None:
+    admin = dataclasses.replace(ADMIN, username="shop", password="pw-one")
+    reader = dataclasses.replace(READER, username="shop_reader", password="pw-two")
+    text = 'role "shop_reader" and "shop" with pw-one, pw-two'
+    masked = read_only_user.mask_every_credential(text, admin, reader)
+    assert masked == 'role "***" and "***" with ***, ***', "no secret should remain"
+
+
+def test_mask_every_credential_masks_url_credentials() -> None:
+    masked = read_only_user.mask_every_credential("postgresql://u:p@h/db", READER)
+    assert masked == "postgresql://***@h/db", "URL credentials should be masked"

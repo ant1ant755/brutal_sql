@@ -15,7 +15,7 @@ Generated SQL must never change data. run_read_only takes three steps:
    protection: a statement can switch back to the login user (e.g.
    set_config('role', ...)), so while POSTGRES_USER is a superuser it can
    still escape. The real fix is to connect as a least-privilege database
-   user (ANT-125).
+   user: flow/run_answer.py runs answers that way (ANT-125).
 3. The statement runs through a server-side cursor, so at most
    row_limit + 1 rows ever leave the server. The transaction is always
    rolled back.

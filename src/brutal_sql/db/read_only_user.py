@@ -19,6 +19,7 @@ after adding BRUTAL_SQL_READ_ONLY_USER and BRUTAL_SQL_READ_ONLY_PASSWORD to
 .env.
 """
 
+import logging
 import sys
 from collections.abc import Sequence
 
@@ -26,10 +27,12 @@ import psycopg
 from psycopg import sql as psycopg_sql
 
 from brutal_sql.db.connection_settings import ConnectionSettings
-from brutal_sql.db.credential_masking import mask_credentials
+from brutal_sql.db.credential_masking import MASK, mask_credentials
 from brutal_sql.db.environment import connection_settings_from_environment
 from brutal_sql.db.read_only_settings import require_read_only_settings
 from brutal_sql.errors import ProcessingError, SanitizedDriverError
+
+logger = logging.getLogger(__name__)
 
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 SERVER_FILE_ROLES = (
@@ -85,11 +88,28 @@ def driver_failure(
     detail = f"{type(error).__name__} (SQLSTATE {error.sqlstate})"
     primary = error.diag.message_primary if error.sqlstate else str(error)
     if primary:
-        for each in settings:
-            primary = mask_credentials(primary, each)
-        detail += f": {primary}"
+        detail += f": {mask_every_credential(primary, *settings)}"
     where = settings[0].describe_database()
     return ReadOnlyUserError(f"{action} on {where} failed: {detail}")
+
+
+def mask_every_credential(text: str, *settings: ConnectionSettings) -> str:
+    """Return text with the usernames and passwords of all settings masked.
+
+    The longest secret goes first, so a user name that starts with another
+    (e.g. "shop" and "shop_reader") leaves no part of itself behind.
+    """
+    secrets = {
+        secret
+        for each in settings
+        for secret in (each.username, each.password)
+        if secret
+    }
+    blank = ConnectionSettings("localhost", 1, "none", "none")
+    masked = mask_credentials(text, blank)
+    for secret in sorted(secrets, key=len, reverse=True):
+        masked = masked.replace(secret, MASK)
+    return masked
 
 
 def _create_or_update_role(
@@ -182,6 +202,7 @@ def main(arguments: Sequence[str]) -> int:
         reader = require_read_only_settings(arguments[0])
         ensure_read_only_user(admin, reader, list(arguments))
     except ProcessingError as error:
+        logger.error("read-only user setup failed: %s", error)
         print(f"error: {error}", file=sys.stderr)
         return 1
     where = admin.describe_database()
