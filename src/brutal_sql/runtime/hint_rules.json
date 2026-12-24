@@ -121,6 +121,26 @@
       "hints": [{"operator": "where", "parameters": {"comparison": "<="}}]
     },
     {
+      "name": "no_more_than",
+      "phrases": [
+        "no more than",
+        "not more than",
+        "no greater than",
+        "not greater than"
+      ],
+      "hints": [{"operator": "where", "parameters": {"comparison": "<="}}]
+    },
+    {
+      "name": "no_less_than",
+      "phrases": [
+        "no less than",
+        "not less than",
+        "no fewer than",
+        "not fewer than"
+      ],
+      "hints": [{"operator": "where", "parameters": {"comparison": ">="}}]
+    },
+    {
       "name": "between",
       "phrases": ["between"],
       "hints": [{"operator": "where", "parameters": {"comparison": "BETWEEN"}}]

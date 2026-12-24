@@ -22,6 +22,7 @@ from brutal_sql.candidates import fill_candidate
 from brutal_sql.runtime.answer_trail import Trail, build_trail
 from brutal_sql.runtime.hints import Hint, MatchedWords
 from brutal_sql.runtime.pipeline_model import AGG_FILL, Version
+from brutal_sql.runtime.value_model import Value, ValueKind
 from brutal_sql.scoring import (
     EmbeddingCache,
     SentenceEncoder,
@@ -125,6 +126,46 @@ def covers_hints(version: Version, hints: Sequence[Hint]) -> bool:
         if hint.operator != AGG_FILL
         for span in hint.words
     )
+
+
+def covers_values(version: Version, values: Sequence[Value]) -> bool:
+    """True when every number of the question is used by a step of the
+    version: its words overlap words some step used (ANT-126).
+
+    "7 orders" answered with a plain count of orders leaves 7 unused, so
+    that version answers another question. Dates and enum labels are not
+    checked here. Raises AnswerError if version is not a Version or values
+    is not a sequence of Values.
+    """
+    if not isinstance(version, Version):
+        raise AnswerError("covers_values needs a Version")
+    if not isinstance(values, Sequence) or not all(
+        isinstance(value, Value) for value in values
+    ):
+        raise AnswerError("values must be a sequence of Value")
+    used = version.used_words
+    return all(
+        any(_overlap(value.words, step) for step in used)
+        for value in values
+        if value.kind is ValueKind.NUMBER
+    )
+
+
+def covers_question(
+    chosen: ChosenVersion | None, hints: Sequence[Hint], values: Sequence[Value]
+) -> bool:
+    """True when there is a chosen version and it covers both the hints
+    (covers_hints) and the numbers (covers_values) of the question.
+
+    None gives False. Raises AnswerError as those two do, and if chosen is
+    neither None nor a ChosenVersion.
+    """
+    if chosen is None:
+        return False
+    if not isinstance(chosen, ChosenVersion):
+        raise AnswerError("covers_question needs a ChosenVersion or None")
+    version = chosen.version
+    return covers_hints(version, hints) and covers_values(version, values)
 
 
 def _overlap(first: MatchedWords, second: MatchedWords) -> bool:

@@ -171,6 +171,16 @@ def _insert_position(lines: list[str], clause: str) -> int:
     return len(lines)
 
 
+def has_group_by(sql: str) -> bool:
+    """Return True if sql has an outer GROUP BY line.
+
+    Raises OperatorError if sql is not a string.
+    """
+    if not isinstance(sql, str):
+        raise OperatorError(f"sql must be a string, got {type(sql).__name__}")
+    return any(_clause_of(line) == "GROUP BY" for line in sql.split("\n"))
+
+
 def has_ordering(sql: str) -> bool:
     """Return True if sql has an outer ORDER BY, LIMIT, OFFSET or FETCH line.
 
