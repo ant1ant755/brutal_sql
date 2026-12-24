@@ -23,7 +23,7 @@ pytestmark = pytest.mark.postgres
 
 S = "joins_shop"
 CAPS = Caps(3, 2, 1, 1, MAX_CANDIDATES)
-CUSTOMERS_WITH = f"""SELECT c.id FROM {S}.customer c JOIN {S}.orders o
+CUSTOMERS_WITH = f"""SELECT c.id FROM {S}.customer c LEFT JOIN {S}.orders o
     ON o.customer_id = c.id GROUP BY c.id HAVING COUNT(o.id) {{condition}}"""
 
 
@@ -85,6 +85,7 @@ def test_a_bare_number_of_a_table_is_refused(
         ("customers with more than 1 orders", "> 1"),
         ("customers with at least 2 orders", ">= 2"),
         ("customers with no more than 1 orders", "<= 1"),
+        ("customers whose orders are more than 1", "> 1"),
     ],
 )
 def test_customers_by_their_number_of_orders_are_right_or_refused(
@@ -160,6 +161,38 @@ def test_the_app_graph_has_no_derived_count_nodes(prepared: PreparedSchema) -> N
     group named (where_guards), or are refused."""
     assert prepared.graph.nodes
     assert all(node.derived_from is None for node in prepared.graph.nodes)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "customers with orders more than 1",
+        "customers with more than 1 placed orders",
+        "orders with more than 1 order items",
+        "orders with more than 1 complaints",
+        "products with more than 1 order items",
+        "customers with more than 1 complaints",
+    ],
+)
+def test_count_noun_phrasings_without_derived_nodes_are_refused(
+    prepared: PreparedSchema, question: str
+) -> None:
+    """Item 4: with no derived count nodes and no grouped COUNT retrieved
+    for these, the ANT-118/ANT-123 phrasings are refused, never a
+    whole-table count."""
+    assert_refused(answer(prepared, question), question)
+
+
+def test_a_named_group_count_gives_the_hand_written_rows(
+    prepared: PreparedSchema, joins_shop_schema: ConnectionSettings
+) -> None:
+    """Item 4: where a grouped COUNT is retrieved, the group-named rule
+    filters it and the rows match hand-written SQL."""
+    result = answer(prepared, "customers whose orders are more than 1")
+    assert result.status == ANSWERED
+    expected = by_hand(joins_shop_schema, CUSTOMERS_WITH.format(condition="> 1"))
+    assert expected == [1]
+    assert column_of(joins_shop_schema, result, "customer.id") == expected
 
 
 @pytest.mark.parametrize(

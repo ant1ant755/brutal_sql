@@ -229,3 +229,10 @@ def test_names_a_group() -> None:
     assert not names_a_group("more than 1 order items", count, items)
     assert not names_a_group("orders with 2 order items", count, items)
     assert not names_a_group("", count, items)
+
+
+def test_group_name_of_a_plain_column_is_never_its_table() -> None:
+    items = output_items(tree_graph(), AGG_BY_STATUS)
+    status = next(item for item in items if not item.is_aggregate)
+    assert group_name(status) == "status"
+    assert group_name(status) != "orders"
