@@ -2,11 +2,12 @@
 
 import dataclasses
 
+import psycopg
 import pytest
 
 from brutal_sql.db import read_only_user
 from brutal_sql.db.connection_settings import ConnectionSettings
-from brutal_sql.db.least_privilege import extra_privileges, require_least_privilege
+from brutal_sql.db.least_privilege import require_least_privilege
 from brutal_sql.db.read_only_user import (
     ReadOnlyUserError,
     ensure_read_only_user,
@@ -93,18 +94,6 @@ def test_the_check_on_an_unreachable_database_fails_masked() -> None:
     assert not leaked, "the error must not hold a database username or password"
 
 
-def test_extra_privileges_names_each_flag_set() -> None:
-    flags = (True, False, False, False, False, False, False, True)
-    assert extra_privileges(flags) == ["SUPERUSER", "pg_execute_server_program"]
-    assert extra_privileges((False,) * 8) == []
-
-
-def test_extra_privileges_of_no_row_or_a_wrong_row() -> None:
-    assert extra_privileges(None) == ["UNKNOWN ROLE"]
-    with pytest.raises(ReadOnlyUserError, match="8 privilege flags"):
-        extra_privileges((False,))
-
-
 def test_main_without_a_schema_prints_the_usage(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -161,3 +150,22 @@ def test_mask_every_credential_leaves_no_part_of_a_longer_name() -> None:
 def test_mask_every_credential_masks_url_credentials() -> None:
     masked = read_only_user.mask_every_credential("postgresql://u:p@h/db", READER)
     assert masked == "postgresql://***@h/db", "URL credentials should be masked"
+
+
+def test_driver_failure_masks_a_message_with_no_sqlstate() -> None:
+    error = psycopg.OperationalError(
+        'password authentication failed for user "reader-x" (admin-x, reader-pw)'
+    )
+    failure = read_only_user.driver_failure("connecting", error, ADMIN, READER)
+    message = str(failure)
+    assert message.startswith("connecting on 127.0.0.1:1/no_database failed")
+    assert "OperationalError (SQLSTATE None)" in message
+    leaked = any(secret in message for secret in SECRETS)
+    assert not leaked, "the error must not hold a database username or password"
+
+
+def test_driver_failure_keeps_a_message_with_no_secret() -> None:
+    error = psycopg.errors.InsufficientPrivilege("permission denied for schema x")
+    failure = read_only_user.driver_failure("granting", error, ADMIN)
+    assert "SQLSTATE 42501" in str(failure)
+    assert "permission denied for schema x" in str(failure)

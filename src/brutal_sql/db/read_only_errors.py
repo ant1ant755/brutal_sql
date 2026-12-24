@@ -17,3 +17,7 @@ class RefusedStatementError(ReadOnlyViolationError):
 
 class QueryTimeoutError(ReadOnlyQueryError):
     """The statement ran past the statement timeout and was stopped."""
+
+
+class ReadOnlyUserError(ProcessingError):
+    """The read-only user could not be set up or is not least-privilege."""

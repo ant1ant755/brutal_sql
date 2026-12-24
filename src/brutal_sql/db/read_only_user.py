@@ -2,11 +2,19 @@
 
 ensure_read_only_user connects as the admin user and makes sure the
 read-only user exists with LOGIN and nothing else: no SUPERUSER, CREATEDB,
-CREATEROLE, REPLICATION or BYPASSRLS, and no membership in the server-file
-roles. It holds CONNECT on the database and, on each given schema, USAGE
-and SELECT on every table (any other table privilege is revoked first).
-Running it again changes nothing but the password, which is kept in step
-with the settings.
+CREATEROLE, REPLICATION or BYPASSRLS, and no role membership (see
+role_privileges.py). It holds CONNECT on the database and, on each given
+schema, USAGE and SELECT on every table (any other table privilege is
+revoked first). An existing role is only updated (attributes, password)
+when it already can do no more than read, e.g. on a re-run; any other
+existing role is refused and left exactly as it was, so a typo in .env
+never demotes or locks out another role. Grants from an earlier run on
+schemas not named now are kept: revoke them by hand.
+
+Like every role, the user keeps what PUBLIC holds: TEMP on the database,
+USAGE on the public schema and EXECUTE on functions such as
+pg_advisory_lock. The answer runner stops the first in its read-only
+transaction, and advisory locks end with its connection.
 
 The password is never sent in plain text: the client hashes it into a
 SCRAM verifier first, so not even a failed statement in the server log
@@ -29,25 +37,21 @@ from psycopg import sql as psycopg_sql
 from brutal_sql.db.connection_settings import ConnectionSettings
 from brutal_sql.db.credential_masking import MASK, mask_credentials
 from brutal_sql.db.environment import connection_settings_from_environment
-from brutal_sql.db.read_only_settings import require_read_only_settings
+from brutal_sql.db.read_only_errors import ReadOnlyUserError
+from brutal_sql.db.read_only_settings import (
+    READ_ONLY_USER_KEY,
+    require_read_only_settings,
+)
+from brutal_sql.db.role_privileges import find_extra_privileges
 from brutal_sql.errors import ProcessingError, SanitizedDriverError
 
 logger = logging.getLogger(__name__)
 
 LOCAL_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
-SERVER_FILE_ROLES = (
-    "pg_read_server_files",
-    "pg_write_server_files",
-    "pg_execute_server_program",
-)
 ROLE_ATTRIBUTES = (
     "LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT"
 )
 ROLE_EXISTS = "SELECT 1 FROM pg_roles WHERE rolname = %(name)s"
-
-
-class ReadOnlyUserError(ProcessingError):
-    """The read-only user could not be set up or is not least-privilege."""
 
 
 def ensure_read_only_user(
@@ -86,7 +90,7 @@ def driver_failure(
 ) -> ReadOnlyUserError:
     """Return the masked error to raise for a failed database step."""
     detail = f"{type(error).__name__} (SQLSTATE {error.sqlstate})"
-    primary = error.diag.message_primary if error.sqlstate else str(error)
+    primary = error.diag.message_primary or str(error)
     if primary:
         detail += f": {mask_every_credential(primary, *settings)}"
     where = settings[0].describe_database()
@@ -115,20 +119,33 @@ def mask_every_credential(text: str, *settings: ConnectionSettings) -> str:
 def _create_or_update_role(
     connection: psycopg.Connection, reader: ConnectionSettings
 ) -> None:
-    """Create the role, or reset its attributes; set its password; revoke
-    the server-file roles."""
+    """Create the role, or reset the attributes of one that can only read
+    already; set its password. Raises ReadOnlyUserError, changing nothing,
+    for an existing role with more than read access."""
     role = psycopg_sql.Identifier(reader.username)
     exists = connection.execute(ROLE_EXISTS, {"name": reader.username}).fetchone()
+    if exists:
+        _refuse_a_privileged_role(connection, reader)
     verb = "ALTER" if exists else "CREATE"
     statement = f"{verb} ROLE {{}} WITH {ROLE_ATTRIBUTES} PASSWORD {{}}"
     verifier = _password_verifier(connection, reader)
     connection.execute(
         psycopg_sql.SQL(statement).format(role, psycopg_sql.Literal(verifier))
     )
-    server_roles = psycopg_sql.SQL(", ").join(
-        psycopg_sql.Identifier(name) for name in SERVER_FILE_ROLES
-    )
-    connection.execute(psycopg_sql.SQL("REVOKE {} FROM {}").format(server_roles, role))
+
+
+def _refuse_a_privileged_role(
+    connection: psycopg.Connection, reader: ConnectionSettings
+) -> None:
+    """Raise ReadOnlyUserError if the existing reader role can do more than
+    read; the message names the privileges, never the role."""
+    extra = find_extra_privileges(connection, reader.username)
+    if extra:
+        raise ReadOnlyUserError(
+            f"the existing role named by {READ_ONLY_USER_KEY} has more than read "
+            f"access ({', '.join(extra)}); setup changed nothing: name a new "
+            "user, or remove those privileges by hand"
+        )
 
 
 def _password_verifier(

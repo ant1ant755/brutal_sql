@@ -17,7 +17,6 @@ from brutal_sql.db.read_only_settings import (
     READ_ONLY_USER_KEY,
 )
 from brutal_sql.db.test_least_privilege_postgres import (  # noqa: F401 (fixture)
-    SECRET_MESSAGE,
     assert_no_credentials,
     reader_settings,
 )
@@ -64,8 +63,7 @@ def test_an_admin_set_as_the_reader_is_refused(
     monkeypatch.setenv(READ_ONLY_PASSWORD_KEY, joins_shop_schema.password or "")
     with pytest.raises(ReadOnlyUserError, match="SUPERUSER") as raised:
         run_answer("joins_shop", FilledQuery("SELECT 1"))
-    if SECRET_MESSAGE and joins_shop_schema.password in str(raised.value):
-        pytest.fail(SECRET_MESSAGE, pytrace=False)
+    assert_no_credentials(str(raised.value), joins_shop_schema)
 
 
 def test_generated_candidates_run_as_the_reader_with_the_admin_rows(
