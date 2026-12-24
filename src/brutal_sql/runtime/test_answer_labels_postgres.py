@@ -119,3 +119,23 @@ def test_a_label_before_a_table_gives_the_hand_written_rows(
     assert expected == ([10] if label == "shipped" else [11, 12])
     result = answer(labels_prepared, f"{label} orders")
     assert column_values(labels_schema, result, "orders.id") == expected
+
+
+@pytest.mark.parametrize(
+    ("question", "amount"),
+    [("$7 orders", "7.00"), ("7.50 orders", "7.50"), ("7.00 orders", "7.00")],
+)
+def test_money_before_a_table_gives_the_hand_written_rows(
+    prepared: PreparedSchema,
+    joins_shop_schema: ConnectionSettings,
+    question: str,
+    amount: str,
+) -> None:
+    """Money never counts rows, so the amount keeps its filter."""
+    expected = by_hand(
+        joins_shop_schema,
+        f"SELECT id FROM joins_shop.orders WHERE total_amount = {amount}",
+    )
+    assert len(expected) == 1, "one order has each amount"
+    result = answer(prepared, question)
+    assert column_values(joins_shop_schema, result, "orders.id") == expected

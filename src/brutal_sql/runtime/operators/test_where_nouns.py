@@ -291,3 +291,10 @@ def test_a_word_that_only_starts_like_a_currency_is_no_money() -> None:
     for question in ("over 100 dollarsx", "more than 2 pounding orders"):
         value = where_parameters(question, counted_graph())["value"]
         assert not is_money(question, value), question
+
+
+def test_money_before_a_table_keeps_its_filter() -> None:
+    graph = shop_graph()
+    for question in ("$7 orders", "7.50 orders", "7.00 orders"):
+        parameters = where_parameters(question, graph)
+        assert WhereOperator(graph).applies_to(FULL_ORDERS, parameters), question

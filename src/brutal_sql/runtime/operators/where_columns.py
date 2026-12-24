@@ -115,11 +115,11 @@ def _counts_rows_instead(
 ) -> bool:
     """Return True if item is no count but a table named after a number
     says the number counts rows (where_nouns.counts_a_table). A date or an
-    enum label before a table ("January 2026 orders", "shipped orders")
-    never counts rows."""
+    enum label before a table ("January 2026 orders", "shipped orders"),
+    or money ("$7 orders", "7.50 orders"), never counts rows."""
     if graph is None or question is None or value.kind is not ValueKind.NUMBER:
         return False
-    if is_count_item(item):
+    if is_count_item(item) or is_money(question, value):
         return False
     return counts_a_table(question, graph, value_span(value))
 
