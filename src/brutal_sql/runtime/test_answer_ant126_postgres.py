@@ -133,7 +133,8 @@ def test_negated_comparisons_give_the_hand_written_rows(
         "orders that are not in any way over 7",
         "orders with total amount not at all much over 7",
         "orders not after January 2026",
-        "customers with no complaints and more than 1 orders",
+        "orders not placed after January 2026",
+        "orders that never had a total amount of at least 7",
         "orders over 2024",
     ],
 )
@@ -141,6 +142,62 @@ def test_a_far_negation_or_a_bare_year_is_refused(
     prepared: PreparedSchema, question: str
 ) -> None:
     assert_refused(answer(prepared, question), question)
+
+
+NO_COMPLAINT = f"NOT EXISTS (SELECT 1 FROM {S}.complaints c WHERE c.order_id = o.id)"
+UNCOMPLAINED = f"SELECT o.id FROM {S}.orders o WHERE {NO_COMPLAINT} AND "
+
+
+@pytest.mark.parametrize(
+    ("question", "sql", "column"),
+    [
+        (
+            "orders with no complaints and total amount more than 7",
+            UNCOMPLAINED + "o.total_amount > 7",
+            "orders.id",
+        ),
+        (
+            "orders that have no complaints with total amount more than 7",
+            UNCOMPLAINED + "o.total_amount > 7",
+            "orders.id",
+        ),
+        (
+            "orders without complaints and total amount more than 7",
+            UNCOMPLAINED + "o.total_amount > 7",
+            "orders.id",
+        ),
+        (
+            "orders with no complaints with total amount at least 7",
+            UNCOMPLAINED + "o.total_amount >= 7",
+            "orders.id",
+        ),
+        (
+            "orders with no complaints placed after January 2026",
+            UNCOMPLAINED + "o.ordered_at >= '2026-02-01'",
+            "orders.id",
+        ),
+        (
+            "products never ordered with unit price more than 2",
+            f"SELECT p.id FROM {S}.products p WHERE NOT EXISTS (SELECT 1 FROM"
+            f" {S}.order_items i WHERE i.product_id = p.id) AND p.unit_price > 2",
+            "products.id",
+        ),
+    ],
+)
+def test_an_anti_join_before_a_filter_gives_the_hand_written_rows(
+    prepared: PreparedSchema,
+    joins_shop_schema: ConnectionSettings,
+    question: str,
+    sql: str,
+    column: str,
+) -> None:
+    """A negation of a table ("no complaints", "never ordered") is an
+    anti-join, not a negated comparison: these keep main's right rows."""
+    result = answer(prepared, question)
+    assert result.status == ANSWERED, question
+    expected = by_hand(joins_shop_schema, sql)
+    assert expected, question
+    assert column_of(joins_shop_schema, result, column) == expected, question
 
 
 @pytest.mark.parametrize(

@@ -30,13 +30,15 @@ from brutal_sql.runtime.operators.where_columns import (
     nearest_mention,
     value_span,
 )
-from brutal_sql.runtime.operators.where_nouns import FAR, name_pattern
+from brutal_sql.runtime.operators.where_nouns import (
+    FAR,
+    KEY_SUFFIX,
+    WORD,
+    name_pattern,
+)
 from brutal_sql.runtime.value_comparisons import is_bare_year
 from brutal_sql.runtime.value_model import Value
 from brutal_sql.sentences.roles import readable_name
-
-KEY_SUFFIX = "_id"
-WORD = re.compile(r"[^\W\d_]+")
 
 
 def may_filter(

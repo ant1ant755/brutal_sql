@@ -180,9 +180,7 @@ def answer_with_operators(
     hints = read_hints(question)
     try:
         values = extract_values(question, prepared.graph, hints)
-        scored = _scored_versions(
-            prepared, question, (hints, values), retrieved, limits
-        )
+        scored = _scored_versions(prepared, question, hints, values, retrieved, limits)
         chosen = choose_version(scored)
     except OPERATOR_ERRORS as error:
         raise ProcessingError(
@@ -205,13 +203,13 @@ def _plain_question(prepared: object, question: object) -> tuple[object, bool]:
 def _scored_versions(
     prepared: PreparedSchema,
     question: str,
-    read: tuple[list[Hint], list[Value]],
+    hints: list[Hint],
+    values: list[Value],
     retrieved: Answer,
     limits: PipelineLimits | None,
 ) -> list[ScoredVersion]:
     """Expand the retrieved matches into versions, from the question's hints
-    and values (read); score each against question."""
-    hints, values = read
+    and values; score each against question."""
     versions = expand_candidates(
         question,
         retrieved.matches,

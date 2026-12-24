@@ -10,6 +10,7 @@ from brutal_sql.runtime.hints import MatchedWords
 from brutal_sql.runtime.operators import WhereOperator
 from brutal_sql.runtime.operators.test_where import FULL_ORDERS, shop_graph
 from brutal_sql.runtime.value_comparisons import (
+    governs_what_follows,
     is_bare_year,
     is_unclear_comparison,
     plain_comparisons,
@@ -31,8 +32,9 @@ def first_value(question: str) -> Value:
         "orders that aren't, for any customer, more than 7",
         "orders not after March 2024",
         "orders that never had a total amount of at least 7",
-        "customers with no complaints and more than 1 orders",
         "orders with total amount never more than 7",
+        "orders not placed after January 2026",
+        "orders without any doubt more than 7",
     ],
 )
 def test_a_negation_before_the_comparison_words_is_unclear(question: str) -> None:
@@ -66,6 +68,14 @@ def test_a_negation_a_word_or_two_before_a_bare_word_is_still_unclear(
         "total amount not 7",
         "notable orders with total amount over 7",
         "orders with a note and total amount more than 7",
+        "orders with no complaints and total amount more than 7",
+        "orders that have no complaints with total amount more than 7",
+        "orders with no complaints with total amount at least 7",
+        "orders with no complaints placed after January 2026",
+        "products never ordered with unit price more than 2",
+        "orders without complaints and total amount more than 7",
+        "customers with no complaints and more than 1 orders",
+        "orders with total amount at least 7 that have no complaints",
     ],
 )
 def test_a_clear_comparison_or_no_comparison_is_not_unclear(question: str) -> None:
@@ -147,3 +157,36 @@ def test_plain_comparisons_keeps_a_bare_year_as_it_is() -> None:
     values = extract_values(question, shop_graph())
     assert plain_comparisons(question, values) == question
     assert plain_question(question, shop_graph()) == (question, False)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "orders that are not in any way ",
+        "orders not ",
+        "orders not placed ",
+        "orders that never had a total amount of ",
+        "orders that aren't, for any customer, ",
+        "orders without any doubt ",
+        "no complaints and orders not ",
+    ],
+)
+def test_a_negation_with_no_boundary_after_its_word_governs(text: str) -> None:
+    assert governs_what_follows(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "orders with no complaints and total amount ",
+        "orders that have no complaints with total amount ",
+        "orders with no complaints placed ",
+        "products never ordered with unit price ",
+        "orders without complaints that have total amount ",
+        "orders with total amount ",
+        "notable orders with total amount ",
+        "",
+    ],
+)
+def test_an_anti_join_phrase_or_no_negation_does_not_govern(text: str) -> None:
+    assert not governs_what_follows(text)

@@ -31,10 +31,14 @@ value is left unpaired
 and has_unclear_negation says so, so WHERE does not apply and the question
 is refused, never bound "=" or the opposite comparison.
 
-A negation anywhere earlier than a value's comparison words, other than
-the one those words start with ("not over 7", "no more than 7"), is
+A negation that governs a value's comparison words from further back is
 unclear too (ANT-126): "not after March 2024", "orders that are not in
-any way over 7". is_unclear_comparison says so, and the question is
+any way over 7". It governs them when no clause boundary ("and", "with",
+"that", "placed", ...) lies between the word it negates and them. A
+negation of a table or relationship ("no complaints", "never ordered",
+"without complaints") followed by a boundary is an anti-join phrase and
+leaves a later filter alone: "orders with no complaints and total amount
+more than 7". is_unclear_comparison says so, and the question is
 refused. So does a year after a bare word ("over 2024", is_bare_year):
 WHERE refuses it unless the question names the column it filters.
 
@@ -66,7 +70,16 @@ NEGATION = r"(?<!\w)(?:not|never|no|\w+n['\u2019]t)"
 NEGATION_RIGHT_BEFORE = re.compile(NEGATION + r"\s+$", re.IGNORECASE)
 NEGATION_NEARBY = re.compile(NEGATION + r"(?:\s+[\w'-]+){1,2}\s+$", re.IGNORECASE)
 """A negation one or two words before a bare word: unclear, so refused."""
-NEGATION_ANYWHERE = re.compile(NEGATION + r"(?!\w)", re.IGNORECASE)
+GOVERNING_NEGATION = re.compile(
+    r"(?<!\w)(?:not|never|no|without|\w+n['\u2019]t)(?!\w)", re.IGNORECASE
+)
+"""A negation that may govern a later comparison; "without" counts as "no"."""
+CLAUSE_BOUNDARY = re.compile(
+    r"(?<!\w)(?:and|with|that|placed|which|who|whose|where|while|but)(?!\w)",
+    re.IGNORECASE,
+)
+"""A word that starts a new clause: a negation before it governs only its own."""
+FIRST_WORD = re.compile(r"\s*[\w'-]+")
 YEARS = range(1900, 2100)
 """The numbers a year may be, as value_dates reads them."""
 PLAIN_WORDS = {">": "more than", "<": "less than", ">=": "at least", "<=": "at most"}
@@ -147,15 +160,36 @@ def has_unclear_negation(question: str, value: Value) -> bool:
 
 def is_unclear_comparison(question: str, value: Value) -> bool:
     """Return True if a negation makes the value's comparison unclear: one a
-    word or two before its bare word (has_unclear_negation), or one anywhere
-    before its comparison words that they do not start with ("not after
-    March 2024", "not in any way over 7"). Such a value must not be bound."""
+    word or two before its bare word (has_unclear_negation), or one before
+    its comparison words that governs them (governs_what_follows): "not
+    after March 2024", "not in any way over 7". Words that start with the
+    negation ("not over 7", "no more than 7") are clear, and so is an
+    anti-join phrase before a clause boundary ("no complaints and total
+    amount more than 7"). Such a value must not be bound."""
     if has_unclear_negation(question, value):
         return True
     words = value.comparison_words
     if words is None:
         return False
-    return NEGATION_ANYWHERE.search(question[: words.start]) is not None
+    return governs_what_follows(question[: words.start])
+
+
+def governs_what_follows(text: str) -> bool:
+    """Return True if the last negation in text reaches the end of text.
+
+    It does unless a clause boundary comes after the word it negates:
+    "orders with no complaints and " gives False, "orders that are not in
+    any way " and "orders not placed " give True, text with no negation
+    False.
+    """
+    negations = list(GOVERNING_NEGATION.finditer(text))
+    if not negations:
+        return False
+    rest = text[negations[-1].end() :]
+    negated = FIRST_WORD.match(rest)
+    if negated is None or CLAUSE_BOUNDARY.fullmatch(negated.group(0).strip()):
+        return True
+    return CLAUSE_BOUNDARY.search(rest[negated.end() :]) is None
 
 
 def is_bare_year(value: Value) -> bool:
