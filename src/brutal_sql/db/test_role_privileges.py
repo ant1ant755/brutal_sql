@@ -5,7 +5,7 @@ import pytest
 from brutal_sql.db.read_only_errors import ReadOnlyUserError
 from brutal_sql.db.role_privileges import extra_privileges
 
-NO_FLAGS = (False,) * 7
+NO_FLAGS = (False,) * 8
 
 
 def test_a_role_with_nothing_beyond_reading_has_nothing_extra() -> None:
@@ -13,13 +13,14 @@ def test_a_role_with_nothing_beyond_reading_has_nothing_extra() -> None:
 
 
 def test_each_flag_set_is_named() -> None:
-    row = (True, False, True, False, True, True, True, [], [])
+    row = (True, False, True, False, True, True, True, True, [], [])
     assert extra_privileges(row) == [
         "SUPERUSER",
         "CREATEDB",
         "BYPASSRLS",
         "OWNS OBJECTS",
-        "CAN RUN A PRIVILEGED SECURITY DEFINER FUNCTION",
+        "CAN RUN A SECURITY DEFINER FUNCTION",
+        "CAN RUN A RESTRICTED BUILT-IN FUNCTION",
     ]
 
 
@@ -64,5 +65,5 @@ def test_no_row_is_an_unknown_role() -> None:
     [(False,), (*NO_FLAGS, []), (*NO_FLAGS, [], "x"), (*NO_FLAGS, [], [], [])],
 )
 def test_a_row_of_another_shape_is_refused(row: tuple) -> None:
-    with pytest.raises(ReadOnlyUserError, match="seven flags"):
+    with pytest.raises(ReadOnlyUserError, match="eight flags"):
         extra_privileges(row)

@@ -11,11 +11,18 @@ SELECT on tables (without grant option). It is refused for anything else:
   inherits it (a member can SET ROLE to it);
 - any other ACL entry naming it: on databases, schemas, tables and their
   columns, functions (e.g. EXECUTE on pg_read_file), large objects, types,
-  languages, foreign data wrappers and servers, parameters (Postgres 15+),
-  and any default-privilege entry;
-- being able to execute a SECURITY DEFINER function, outside pg_catalog and
-  information_schema, whose owner has one of the five attributes: such a
-  function runs with its owner's rights.
+  languages, foreign data wrappers and servers, parameters, and any
+  default-privilege entry;
+- being able to execute, through any grant including one to PUBLIC, a
+  built-in function that initdb keeps from PUBLIC (pg_init_privs): e.g.
+  pg_read_file, pg_ls_dir, pg_reload_conf, lo_import and lo_export (so
+  lo_export with a readable large object is refused too);
+- being able to execute any SECURITY DEFINER function outside pg_catalog
+  and information_schema, whoever owns it: such a function runs with
+  rights the reader does not have.
+
+Requires Postgres 15 or later (pg_parameter_acl); on an older server the
+check fails, so the setup and every answer are refused.
 
 Only built-in roles (pg_*) are named in a message; any other role is only
 counted, because its name may be a database username.
@@ -34,7 +41,8 @@ ROLE_ATTRIBUTE_NAMES = (
     "REPLICATION",
     "BYPASSRLS",
     "OWNS OBJECTS",
-    "CAN RUN A PRIVILEGED SECURITY DEFINER FUNCTION",
+    "CAN RUN A SECURITY DEFINER FUNCTION",
+    "CAN RUN A RESTRICTED BUILT-IN FUNCTION",
 )
 BUILT_IN_ROLE_PREFIX = "pg_"
 OWNS_OBJECTS = """EXISTS (SELECT 1 FROM pg_class WHERE relowner = role.oid)
@@ -43,14 +51,17 @@ OWNS_OBJECTS = """EXISTS (SELECT 1 FROM pg_class WHERE relowner = role.oid)
         OR EXISTS (SELECT 1 FROM pg_proc WHERE proowner = role.oid)
         OR EXISTS (SELECT 1 FROM pg_database WHERE datdba = role.oid)
         OR EXISTS (SELECT 1 FROM pg_largeobject_metadata WHERE lomowner = role.oid)"""
-RUNS_PRIVILEGED_DEFINER = """EXISTS (SELECT 1 FROM pg_proc AS function
-        JOIN pg_roles AS owner ON owner.oid = function.proowner
+RUNS_DEFINER = """EXISTS (SELECT 1 FROM pg_proc AS function
         JOIN pg_namespace AS space ON space.oid = function.pronamespace
         WHERE function.prosecdef
         AND space.nspname NOT IN ('pg_catalog', 'information_schema')
-        AND (owner.rolsuper OR owner.rolcreaterole OR owner.rolcreatedb
-             OR owner.rolreplication OR owner.rolbypassrls)
         AND has_function_privilege(role.oid, function.oid, 'EXECUTE'))"""
+RUNS_RESTRICTED_BUILT_IN = """EXISTS (SELECT 1 FROM pg_init_privs AS initial
+        WHERE initial.classoid = 'pg_proc'::regclass AND initial.privtype = 'i'
+        AND NOT EXISTS (SELECT 1 FROM aclexplode(initial.initprivs) AS entry
+                        WHERE entry.grantee = 0
+                        AND entry.privilege_type = 'EXECUTE')
+        AND has_function_privilege(role.oid, initial.objoid, 'EXECUTE'))"""
 ACL_ENTRIES = """
     SELECT 'database' AS kind, (aclexplode(datacl)).* FROM pg_database
     UNION ALL SELECT 'schema', (aclexplode(nspacl)).* FROM pg_namespace
@@ -77,7 +88,8 @@ EXTRA_GRANTS = f"""ARRAY(SELECT DISTINCT entry.privilege_type || ' on ' || entry
 ROLE_PRIVILEGES = f"""SELECT role.rolsuper, role.rolcreaterole, role.rolcreatedb,
     role.rolreplication, role.rolbypassrls,
     {OWNS_OBJECTS},
-    {RUNS_PRIVILEGED_DEFINER},
+    {RUNS_DEFINER},
+    {RUNS_RESTRICTED_BUILT_IN},
     ARRAY(SELECT granted.rolname FROM pg_auth_members AS membership
           JOIN pg_roles AS granted ON granted.oid = membership.roleid
           WHERE membership.member = role.oid ORDER BY 1),
@@ -98,7 +110,7 @@ def find_extra_privileges(connection: psycopg.Connection, role_name: str) -> lis
 def extra_privileges(row: Sequence[object] | None) -> list[str]:
     """Return the flags set in row, its role memberships, then its grants.
 
-    row is a ROLE_PRIVILEGES row: the seven flags of ROLE_ATTRIBUTE_NAMES,
+    row is a ROLE_PRIVILEGES row: the eight flags of ROLE_ATTRIBUTE_NAMES,
     the names of the roles it is a member of, then its grants beyond
     reading (e.g. "EXECUTE on function"). Built-in roles are named
     ("member of pg_signal_backend"), other roles counted ("member of 1
@@ -110,7 +122,7 @@ def extra_privileges(row: Sequence[object] | None) -> list[str]:
     flag_count = len(ROLE_ATTRIBUTE_NAMES)
     lists = row[flag_count:]
     if len(lists) != 2 or not all(isinstance(each, list) for each in lists):
-        raise ReadOnlyUserError("expected seven flags, a role list and a grant list")
+        raise ReadOnlyUserError("expected eight flags, a role list and a grant list")
     extra = [name for name, flag in zip(ROLE_ATTRIBUTE_NAMES, row) if flag]
     return extra + _memberships(lists[0]) + [str(grant) for grant in lists[1]]
 

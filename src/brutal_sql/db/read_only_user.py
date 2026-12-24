@@ -14,7 +14,12 @@ schemas not named now are kept: revoke them by hand.
 Like every role, the user keeps what PUBLIC holds: TEMP on the database,
 USAGE on the public schema and EXECUTE on functions such as
 pg_advisory_lock. The answer runner stops the first in its read-only
-transaction, and advisory locks end with its connection.
+transaction, and advisory locks end with its connection. If an admin
+installs dblink, a statement that knew the reader's password could open a
+second connection that is not read only, still limited to the reader's
+grants; generated SQL never knows the password.
+
+Requires Postgres 15 or later, like require_least_privilege.
 
 The password is never sent in plain text: the client hashes it into a
 SCRAM verifier first, so not even a failed statement in the server log
@@ -61,13 +66,17 @@ def ensure_read_only_user(
 
     Raises ReadOnlyUserError for bad input (see _check_setup_input), and,
     masked, when the database refuses a step (e.g. a schema that does not
-    exist). Nothing is committed unless every step succeeds.
+    exist). The role is checked before any change (an existing role) and
+    again after the grants, with the same rule as require_least_privilege,
+    so setup never succeeds for a user whose answers would be refused.
+    Nothing is committed unless every step succeeds.
     """
     _check_setup_input(admin, reader, schemas)
     try:
         with connect(admin) as connection:
             _create_or_update_role(connection, reader)
             _grant_read_access(connection, reader, schemas)
+            _refuse_a_privileged_role(connection, reader)
     except psycopg.Error as error:
         failure = driver_failure("setting up the read-only user", error, admin, reader)
         raise failure from SanitizedDriverError(str(failure))
@@ -137,12 +146,12 @@ def _create_or_update_role(
 def _refuse_a_privileged_role(
     connection: psycopg.Connection, reader: ConnectionSettings
 ) -> None:
-    """Raise ReadOnlyUserError if the existing reader role can do more than
-    read; the message names the privileges, never the role."""
+    """Raise ReadOnlyUserError if the reader role can do more than read; the
+    message names the privileges, never the role."""
     extra = find_extra_privileges(connection, reader.username)
     if extra:
         raise ReadOnlyUserError(
-            f"the existing role named by {READ_ONLY_USER_KEY} has more than read "
+            f"the role named by {READ_ONLY_USER_KEY} has more than read "
             f"access ({', '.join(extra)}); setup changed nothing: name a new "
             "user, or remove those privileges by hand"
         )

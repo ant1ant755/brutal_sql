@@ -9,7 +9,7 @@ username or password is ever printed or compared in an assert.
 Never skipped: start the database with `docker compose up -d`.
 """
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 
 import pytest
 
@@ -156,33 +156,41 @@ def test_a_default_privilege_entry_is_refused(
 
 
 @pytest.fixture
-def privileged_definer(
+def make_definer(
     make_role: ProbeMaker,  # noqa: F811
     joins_shop_schema: ConnectionSettings,
-) -> Iterator[None]:
-    """A SECURITY DEFINER function owned by a throwaway CREATEDB role,
-    executable through PUBLIC; dropped afterwards."""
-    owner = make_role("NOLOGIN CREATEDB", login=False)
-    create = (
-        f"CREATE FUNCTION {DEFINER}() RETURNS integer LANGUAGE sql "
-        "SECURITY DEFINER AS 'SELECT 1'"
-    )
-    try:
+) -> Iterator[Callable[[str], None]]:
+    """Make a SECURITY DEFINER function, executable through PUBLIC, owned
+    by a throwaway role with the given attributes; the function is dropped
+    in finally and the owner by make_role."""
+
+    def make(owner_attributes: str) -> None:
+        owner = make_role(owner_attributes, login=False)
+        create = (
+            f"CREATE FUNCTION {DEFINER}() RETURNS integer LANGUAGE sql "
+            "SECURITY DEFINER AS 'SELECT 1'"
+        )
         admin_sql(joins_shop_schema, create)
-        admin_sql(joins_shop_schema, f"ALTER FUNCTION {DEFINER}() OWNER TO {{}}", owner)
-        yield
+        alter = f"ALTER FUNCTION {DEFINER}() OWNER TO {{}}"
+        admin_sql(joins_shop_schema, alter, owner)
+
+    try:
+        yield make
     finally:
         admin_sql(joins_shop_schema, f"DROP FUNCTION IF EXISTS {DEFINER}()")
 
 
-def test_a_privileged_security_definer_function_is_refused(
+@pytest.mark.parametrize("owner_attributes", ["NOLOGIN CREATEDB", "NOLOGIN"])
+def test_a_security_definer_function_is_refused_whoever_owns_it(
     make_role: ProbeMaker,  # noqa: F811
     joins_shop_schema: ConnectionSettings,
-    privileged_definer: None,
+    make_definer: Callable[[str], None],
     monkeypatch: pytest.MonkeyPatch,
+    owner_attributes: str,
 ) -> None:
+    make_definer(owner_attributes)
     probe = make_role()
-    expected = "CAN RUN A PRIVILEGED SECURITY DEFINER FUNCTION"
+    expected = "CAN RUN A SECURITY DEFINER FUNCTION"
     refused_everywhere(probe, joins_shop_schema, expected, monkeypatch)
 
 
@@ -190,10 +198,16 @@ def test_a_plain_role_passes_on_the_default_container(
     make_role: ProbeMaker,  # noqa: F811
     joins_shop_schema: ConnectionSettings,
 ) -> None:
-    """The default container has no such function: a plain role passes."""
+    """No SECURITY DEFINER function the role can run exists by default."""
     probe = make_role()
-    count = admin_value(
-        joins_shop_schema, "SELECT count(*) FROM pg_proc WHERE prosecdef", {}
+    runnable = admin_value(
+        joins_shop_schema,
+        "SELECT count(*) FROM pg_proc AS function "
+        "JOIN pg_namespace AS space ON space.oid = function.pronamespace "
+        "WHERE function.prosecdef "
+        "AND space.nspname NOT IN ('pg_catalog', 'information_schema') "
+        "AND has_function_privilege(%(role)s, function.oid, 'EXECUTE')",
+        {"role": probe.username},
     )
-    assert count == 0
+    assert runnable == 0
     require_least_privilege(probe)
