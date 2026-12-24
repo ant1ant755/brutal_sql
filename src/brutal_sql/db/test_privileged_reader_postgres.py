@@ -72,10 +72,12 @@ def make_role(joins_shop_schema: ConnectionSettings) -> Iterator[ProbeMaker]:
         admin_sql(joins_shop_schema, f"CREATE ROLE {{}} {attributes}", name)
         return name
 
-    yield make
-    for name in reversed(made):
-        admin_sql(joins_shop_schema, "DROP OWNED BY {}", name)
-        admin_sql(joins_shop_schema, "DROP ROLE IF EXISTS {}", name)
+    try:
+        yield make
+    finally:
+        for name in reversed(made):
+            admin_sql(joins_shop_schema, "DROP OWNED BY {}", name)
+            admin_sql(joins_shop_schema, "DROP ROLE IF EXISTS {}", name)
 
 
 def refused_by_check_and_setup(

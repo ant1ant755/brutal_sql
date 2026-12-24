@@ -1,14 +1,21 @@
 """What a database role can do beyond reading (ANT-125).
 
-The least-privilege user that runs answers must have none of SUPERUSER,
-CREATEROLE, CREATEDB, REPLICATION or BYPASSRLS, must own no table, schema,
-function or database (an owner may change what it owns, whatever is
-granted), and must be a member of no role at all. Membership is refused
-outright, whatever the role and whether or not the user inherits it: a
-member can SET ROLE to it (e.g. to the admin, or to pg_write_all_data or
-pg_signal_backend), and a role granted through a middle role starts with
-a direct membership too. The setup in read_only_user.py grants no role,
-so its own user always passes.
+The least-privilege user that runs answers may hold exactly what the setup
+in read_only_user.py grants: CONNECT on a database, USAGE on schemas and
+SELECT on tables (without grant option). It is refused for anything else:
+
+- any of SUPERUSER, CREATEROLE, CREATEDB, REPLICATION or BYPASSRLS;
+- owning a table, type, schema, function, database or large object (an
+  owner may change what it owns, whatever is granted);
+- being a member of any role, whatever the role and whether or not it
+  inherits it (a member can SET ROLE to it);
+- any other ACL entry naming it: on databases, schemas, tables and their
+  columns, functions (e.g. EXECUTE on pg_read_file), large objects, types,
+  languages, foreign data wrappers and servers, parameters (Postgres 15+),
+  and any default-privilege entry;
+- being able to execute a SECURITY DEFINER function, outside pg_catalog and
+  information_schema, whose owner has one of the five attributes: such a
+  function runs with its owner's rights.
 
 Only built-in roles (pg_*) are named in a message; any other role is only
 counted, because its name may be a database username.
@@ -27,17 +34,54 @@ ROLE_ATTRIBUTE_NAMES = (
     "REPLICATION",
     "BYPASSRLS",
     "OWNS OBJECTS",
+    "CAN RUN A PRIVILEGED SECURITY DEFINER FUNCTION",
 )
 BUILT_IN_ROLE_PREFIX = "pg_"
-ROLE_PRIVILEGES = """SELECT role.rolsuper, role.rolcreaterole, role.rolcreatedb,
-    role.rolreplication, role.rolbypassrls,
-    EXISTS (SELECT 1 FROM pg_class WHERE relowner = role.oid)
+OWNS_OBJECTS = """EXISTS (SELECT 1 FROM pg_class WHERE relowner = role.oid)
+        OR EXISTS (SELECT 1 FROM pg_type WHERE typowner = role.oid)
         OR EXISTS (SELECT 1 FROM pg_namespace WHERE nspowner = role.oid)
         OR EXISTS (SELECT 1 FROM pg_proc WHERE proowner = role.oid)
-        OR EXISTS (SELECT 1 FROM pg_database WHERE datdba = role.oid),
+        OR EXISTS (SELECT 1 FROM pg_database WHERE datdba = role.oid)
+        OR EXISTS (SELECT 1 FROM pg_largeobject_metadata WHERE lomowner = role.oid)"""
+RUNS_PRIVILEGED_DEFINER = """EXISTS (SELECT 1 FROM pg_proc AS function
+        JOIN pg_roles AS owner ON owner.oid = function.proowner
+        JOIN pg_namespace AS space ON space.oid = function.pronamespace
+        WHERE function.prosecdef
+        AND space.nspname NOT IN ('pg_catalog', 'information_schema')
+        AND (owner.rolsuper OR owner.rolcreaterole OR owner.rolcreatedb
+             OR owner.rolreplication OR owner.rolbypassrls)
+        AND has_function_privilege(role.oid, function.oid, 'EXECUTE'))"""
+ACL_ENTRIES = """
+    SELECT 'database' AS kind, (aclexplode(datacl)).* FROM pg_database
+    UNION ALL SELECT 'schema', (aclexplode(nspacl)).* FROM pg_namespace
+    UNION ALL SELECT 'table', (aclexplode(relacl)).* FROM pg_class
+    UNION ALL SELECT 'column', (aclexplode(attacl)).* FROM pg_attribute
+    UNION ALL SELECT 'function', (aclexplode(proacl)).* FROM pg_proc
+    UNION ALL SELECT 'large object', (aclexplode(lomacl)).*
+        FROM pg_largeobject_metadata
+    UNION ALL SELECT 'default privilege', (aclexplode(defaclacl)).*
+        FROM pg_default_acl
+    UNION ALL SELECT 'type', (aclexplode(typacl)).* FROM pg_type
+    UNION ALL SELECT 'language', (aclexplode(lanacl)).* FROM pg_language
+    UNION ALL SELECT 'foreign data wrapper', (aclexplode(fdwacl)).*
+        FROM pg_foreign_data_wrapper
+    UNION ALL SELECT 'foreign server', (aclexplode(srvacl)).* FROM pg_foreign_server
+    UNION ALL SELECT 'parameter', (aclexplode(paracl)).* FROM pg_parameter_acl"""
+EXTRA_GRANTS = f"""ARRAY(SELECT DISTINCT entry.privilege_type || ' on ' || entry.kind
+        || CASE WHEN entry.is_grantable THEN ' with grant option' ELSE '' END
+        FROM ({ACL_ENTRIES}) AS entry
+        WHERE entry.grantee = role.oid
+        AND (entry.is_grantable OR (entry.kind, entry.privilege_type) NOT IN (
+            ('database', 'CONNECT'), ('schema', 'USAGE'), ('table', 'SELECT')))
+        ORDER BY 1)"""
+ROLE_PRIVILEGES = f"""SELECT role.rolsuper, role.rolcreaterole, role.rolcreatedb,
+    role.rolreplication, role.rolbypassrls,
+    {OWNS_OBJECTS},
+    {RUNS_PRIVILEGED_DEFINER},
     ARRAY(SELECT granted.rolname FROM pg_auth_members AS membership
           JOIN pg_roles AS granted ON granted.oid = membership.roleid
-          WHERE membership.member = role.oid ORDER BY 1)
+          WHERE membership.member = role.oid ORDER BY 1),
+    {EXTRA_GRANTS}
 FROM pg_roles AS role WHERE role.rolname = %(name)s"""
 
 
@@ -52,24 +96,31 @@ def find_extra_privileges(connection: psycopg.Connection, role_name: str) -> lis
 
 
 def extra_privileges(row: Sequence[object] | None) -> list[str]:
-    """Return the attribute names set in row, then its role memberships.
+    """Return the flags set in row, its role memberships, then its grants.
 
-    row is a ROLE_PRIVILEGES row: the six attribute flags, then the names
-    of the roles it is a member of. Built-in roles are named ("member of
-    pg_signal_backend"), other roles counted ("member of 1 other role").
-    None (no such role) gives ["UNKNOWN ROLE"]. Raises ReadOnlyUserError
-    for a row of another shape.
+    row is a ROLE_PRIVILEGES row: the seven flags of ROLE_ATTRIBUTE_NAMES,
+    the names of the roles it is a member of, then its grants beyond
+    reading (e.g. "EXECUTE on function"). Built-in roles are named
+    ("member of pg_signal_backend"), other roles counted ("member of 1
+    other role"). None (no such role) gives ["UNKNOWN ROLE"]. Raises
+    ReadOnlyUserError for a row of another shape.
     """
     if row is None:
         return ["UNKNOWN ROLE"]
-    if len(row) != len(ROLE_ATTRIBUTE_NAMES) + 1 or not isinstance(row[-1], list):
-        raise ReadOnlyUserError("expected six attribute flags and a role list")
+    flag_count = len(ROLE_ATTRIBUTE_NAMES)
+    lists = row[flag_count:]
+    if len(lists) != 2 or not all(isinstance(each, list) for each in lists):
+        raise ReadOnlyUserError("expected seven flags, a role list and a grant list")
     extra = [name for name, flag in zip(ROLE_ATTRIBUTE_NAMES, row) if flag]
-    roles = row[-1]
-    extra += [
+    return extra + _memberships(lists[0]) + [str(grant) for grant in lists[1]]
+
+
+def _memberships(roles: list[str]) -> list[str]:
+    """Name each built-in role; count the others, whose names may be users."""
+    named = [
         f"member of {role}" for role in roles if role.startswith(BUILT_IN_ROLE_PREFIX)
     ]
-    others = sum(1 for role in roles if not role.startswith(BUILT_IN_ROLE_PREFIX))
+    others = len(roles) - len(named)
     if others:
-        extra.append(f"member of {others} other role{'s' if others > 1 else ''}")
-    return extra
+        named.append(f"member of {others} other role{'s' if others > 1 else ''}")
+    return named

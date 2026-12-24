@@ -75,3 +75,21 @@ def test_a_configured_connection_is_checked_then_run(
         "check",
         "run SELECT %(n)s {'n': 1} ['row_limit', 'timeout_seconds']",
     ]
+
+
+def test_every_call_checks_the_user_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A privilege granted after one answer is seen by the next one."""
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        ADMIN_ENV + f"{READ_ONLY_USER_KEY}=reader-x\n{READ_ONLY_PASSWORD_KEY}=pw-x\n"
+    )
+    checks: list[str] = []
+    monkeypatch.setattr(
+        run_answer_module, "require_least_privilege", lambda s: checks.append("x")
+    )
+    monkeypatch.setattr(run_answer_module, "run_read_only", lambda *a, **k: "rows")
+    for _ in range(3):
+        run_answer("shop", QUERY, env_file=env_file)
+    assert checks == ["x", "x", "x"]
