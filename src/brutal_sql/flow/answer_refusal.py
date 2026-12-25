@@ -63,7 +63,8 @@ def refuse_question(
     hints and the refusal reason. It is handed to fallback (None means
     NoFallback): a FallbackAnswer gives the same Answer with status
     ANSWERED_BY_FALLBACK and the answer in its fallback field. Every
-    fallback is logged with the question, scores and reason.
+    fallback is logged with the question, scores, reason and outcome, a
+    failing one too (then its error is raised again).
 
     Raises ProcessingError (cause chained) if retrieved is not an Answer,
     facts is not RefusalFacts or holds no refusal cause, and for every
@@ -78,16 +79,23 @@ def refuse_question(
     refused = Answer(
         CANNOT_ANSWER, retrieved.matches, None, tuple(facts.scored), hints, reason
     )
-    given = ask_fallback(fallback, question, prepared, hints)
-    _log_fallback(prepared.schema, question, refused, given is not None)
+    try:
+        given = ask_fallback(fallback, question, prepared, hints)
+    except ProcessingError:
+        _log_fallback(prepared.schema, question, refused, "failed")
+        raise
+    outcome = "gave no answer" if given is None else "answered"
+    _log_fallback(prepared.schema, question, refused, outcome)
     if given is None:
         return refused
     return replace(refused, status=ANSWERED_BY_FALLBACK, fallback=given)
 
 
-def _log_fallback(schema: str, question: str, refused: Answer, answered: bool) -> None:
+def _log_fallback(schema: str, question: str, refused: Answer, outcome: str) -> None:
     """Log a refused question for threshold tuning (no credential is known
-    here): its question, best retrieval and re-scored scores and reason."""
+    here): its question, best retrieval and re-scored scores, reason and
+    outcome ("answered", "gave no answer" or "failed"; a failure's own
+    message is never logged, it may hold anything)."""
     top = refused.versions[0].score if refused.versions else None
     logger.info(
         "Fallback for question %r on schema %r: best score %s, re-scored %s, "
@@ -97,7 +105,7 @@ def _log_fallback(schema: str, question: str, refused: Answer, answered: bool) -
         _score_text(refused.best_score),
         _score_text(top),
         refused.reason,
-        "answered" if answered else "gave no answer",
+        outcome,
     )
 
 

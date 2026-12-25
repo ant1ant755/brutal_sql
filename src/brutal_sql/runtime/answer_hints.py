@@ -10,6 +10,7 @@ refused it (checked in a fixed order), then the closest sentence:
     no candidate above 0.3 (best 0.08); closest: customer, orders placed.
 """
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -100,14 +101,14 @@ def _score_cause(facts: RefusalFacts) -> str | None:
     """Return the retrieval, no-version or re-scoring cause, or None."""
     limit = f"{facts.min_score:g}"
     if facts.best_score is None or facts.best_score < facts.min_score:
-        best = "none" if facts.best_score is None else f"{facts.best_score:.2f}"
+        best = "none" if facts.best_score is None else _below(facts.best_score)
         return f"no candidate above {limit} (best {best})"
     if not facts.scored:
         return "no runnable version of the retrieved candidates"
     if facts.scored[0].score < facts.min_score:
         return (
             f"no version above {limit} after re-scoring "
-            f"(best {facts.scored[0].score:.2f})"
+            f"(best {_below(facts.scored[0].score)})"
         )
     return None
 
@@ -177,6 +178,12 @@ def unused_numbers(version: Version, values: Sequence[Value]) -> tuple[str, ...]
 def _is_used(span: MatchedWords, used: Sequence[MatchedWords]) -> bool:
     """True when span shares a character with a span some step used."""
     return any(span.start < step.end and step.start < span.end for step in used)
+
+
+def _below(score: float) -> str:
+    """Return score with 2 decimals, rounded down so a score just under the
+    threshold never reads as reaching it (0.2996 gives "0.29", 0.29 stays "0.29")."""
+    return f"{math.floor(score * 100 + 1e-9) / 100:.2f}"
 
 
 def _quoted(words: Sequence[str]) -> str:
