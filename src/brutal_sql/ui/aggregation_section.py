@@ -5,8 +5,13 @@ max_groupby and max_aggs and shows its error when the run is too big.
 Otherwise it shows the M2.10 count report with the estimate and a join tree
 selector with no default. Once a tree is chosen, its shapes are listed by
 number of group columns, each with its SQL template, and one shape can be
-run with one function in every slot, showing its first 20 rows. Errors name
-a database only by host, port and name; driver text is masked.
+run with one function in every slot, showing its first 20 rows. The run
+goes through generated_sql.preview_rows, as the least-privilege reader
+(ANT-109). Errors name a database only by host, port and name; driver text
+is masked.
+
+query_rows is the old admin-connection preview. No page calls it any more;
+it is kept only for its own tests (ANT-78) until they are retired.
 """
 
 import logging
@@ -30,6 +35,7 @@ from brutal_sql.flow import (
 )
 from brutal_sql.graph import Graph, JoinTree
 from brutal_sql.sql import AGG_FUNCTIONS, build_aggregation_sql, fill_agg_slots
+from brutal_sql.ui.generated_sql import preview_rows, records_of
 
 logger = logging.getLogger(__name__)
 
@@ -149,7 +155,7 @@ def run_controls(graph: Graph, schema: str, shapes: list[NamedShape]) -> None:
         build_aggregation_sql(graph, shape),
         {slot.slot_id: function for slot in shape.agg_slots},
     )
-    show_rows(query_rows(schema, sql))
+    show_rows(preview_rows(schema, sql))
 
 
 def show_rows(result: Rows | None) -> None:
@@ -157,11 +163,7 @@ def show_rows(result: Rows | None) -> None:
     if result is None:
         return
     columns, rows = result
-    names = [
-        f"{name} ({index + 1})" if columns.count(name) > 1 else name
-        for index, name in enumerate(columns)
-    ]
-    st.dataframe([dict(zip(names, row)) for row in rows])
+    st.dataframe(records_of(columns, rows))
 
 
 FIRST_ROWS = "SELECT * FROM ({sql}) AS q ORDER BY 1 LIMIT :row_limit"
@@ -170,6 +172,8 @@ FIRST_ROWS = "SELECT * FROM ({sql}) AS q ORDER BY 1 LIMIT :row_limit"
 
 def query_rows(schema: str, sql: str) -> Rows | None:
     """Return the first ROW_LIMIT rows of one SELECT; on failure show an error.
+
+    Not used by any page: generated SQL runs as the reader (preview_rows).
 
     sql is wrapped as FIRST_ROWS and run with the limit as a bound
     parameter, so psycopg uses the extended query protocol and Postgres runs

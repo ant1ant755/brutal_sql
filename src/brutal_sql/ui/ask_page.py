@@ -8,10 +8,12 @@ prepared schema kept in the session, and the sentence model is loaded once
 per server process. "Include derived nodes..." (off by default) prepares
 the schema with its derived nodes instead (ANT-117), so summaries,
 "more than N" filters and recursive queries can be found too; they have
-their own files in the work folder. The answer (see ask_results) shows
-the status, the top matches and, for the best match, its SQL and a button
-to run it. Errors
-name a database only by host, port and name.
+their own files in the work folder. The question is answered with the
+operators (answer_with_operators: retrieval, operator pipeline,
+re-scoring). The answer (see ask_results) shows the status, the final SQL
+with its bound values, its rows (run as the least-privilege reader), the
+explanation trail, or the reason and closest hints when it cannot be
+answered. Errors name a database only by host, port and name.
 """
 
 import logging
@@ -24,7 +26,7 @@ from brutal_sql.candidates import Caps
 from brutal_sql.db.connection_settings import ConnectionSettings
 from brutal_sql.db.environment import connection_settings_from_environment
 from brutal_sql.errors import ProcessingError
-from brutal_sql.flow.answer_question import Answer, answer
+from brutal_sql.flow.answer_question import Answer, answer_with_operators
 from brutal_sql.flow.prepared_schema import PreparedSchema, prepare_schema
 from brutal_sql.flow.size_estimate import MAX_CANDIDATES
 from brutal_sql.scoring import (
@@ -37,6 +39,9 @@ from brutal_sql.scoring import (
 from brutal_sql.ui.ask_results import show_answer
 
 logger = logging.getLogger(__name__)
+
+answer = answer_with_operators
+"""How the page answers a question: retrieval, the operators, re-scoring (M5)."""
 
 PAGE_TITLE = "Ask"
 DEFAULT_WORK_FOLDER = Path(__file__).resolve().parents[3] / ".brutal_sql_work"
