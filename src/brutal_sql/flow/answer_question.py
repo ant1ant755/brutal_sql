@@ -22,6 +22,7 @@ from pathlib import Path
 from brutal_sql.candidates import CandidateError, Caps
 from brutal_sql.db.connection_settings import ConnectionSettings
 from brutal_sql.errors import ProcessingError
+from brutal_sql.flow.answer_depth import deeper_matches_of
 from brutal_sql.flow.answer_model import (
     ANSWERED,
     ANSWERED_BY_FALLBACK,
@@ -215,8 +216,8 @@ def _scored_versions(
     retrieved: Answer,
     limits: PipelineLimits | None,
 ) -> list[ScoredVersion]:
-    """Expand the retrieved matches into versions, from the question's hints
-    and values; score each against question."""
+    """Expand the retrieved matches, and the deeper ones a per-group hint
+    needs (deeper_matches_of), into versions; score each against question."""
     versions = expand_candidates(
         question,
         retrieved.matches,
@@ -224,6 +225,7 @@ def _scored_versions(
         values,
         graph=prepared.graph,
         limits=limits,
+        deeper=deeper_matches_of(prepared, question, retrieved.matches, hints),
     )
     return score_versions(
         question, versions, encoder=prepared.encoder, cache=prepared.cache
