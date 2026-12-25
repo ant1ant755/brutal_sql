@@ -197,14 +197,14 @@ def latest_window_sql() -> str:
     "question",
     [
         LATEST_2,
-        "latest 2 total orders per customer",
         "latest 2 orders per customer id",
         "latest 2 orders by ordered at per customer",
+        "latest 2 orders per customer ordered",
     ],
 )
 def test_a_question_naming_only_the_windows_columns_is_read(question: str) -> None:
-    """ "total" alone names no column; "id" and "at" are words of the
-    window's customer_id and ordered_at."""
+    """ "id", "ordered" and "at" are words of the window's customer_id and
+    ordered_at."""
     assert asks_only_window_columns(question, latest_window_sql(), "orders", GRAPH)
 
 
@@ -214,10 +214,18 @@ def test_a_question_naming_only_the_windows_columns_is_read(question: str) -> No
         "latest 1 order total amount per customer",
         "latest 2 orders amount per customer",
         "latest 2 orders total amount per customer",
+        "latest 2 total orders per customer",
+        "latest 2 orders total per customer",
+        "latest 2 orders' total per customer",
+        "latest 2 orders per customer total",
+        "latest 2 orders by total per customer",
+        "latest 2 orders amounts per customer",
+        "latest 2 orders per customer country",
     ],
 )
 def test_a_column_the_window_never_reads_is_refused(question: str) -> None:
-    """total_amount is neither ranked nor shown by a window over ordered_at."""
+    """Any word of total_amount (or of customer.country) is a column a
+    window over ordered_at neither ranks nor shows."""
     sql = latest_window_sql()
     assert not asks_only_window_columns(question, sql, "orders", GRAPH)
 

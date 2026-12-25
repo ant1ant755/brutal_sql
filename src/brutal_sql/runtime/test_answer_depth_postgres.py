@@ -206,6 +206,13 @@ def test_a_question_the_deeper_path_cannot_fully_read_gets_no_deeper_match(
     [
         ("latest 1 order total amount per customer", 1),
         ("latest 2 orders amount per customer", 2),
+        ("latest 2 orders total per customer", 2),
+        ("latest 2 orders' total per customer", 2),
+        ("last 2 orders total per customer", 2),
+        ("most recent 2 orders total per customer", 2),
+        ("latest 2 orders per customer total", 2),
+        ("latest 2 orders ordered total per customer", 2),
+        ("latest 2 total orders per customer", 2),
     ],
 )
 def test_an_asked_column_is_shown_or_the_question_is_refused(
@@ -214,7 +221,8 @@ def test_an_asked_column_is_shown_or_the_question_is_refused(
     question: str,
     n: int,
 ) -> None:
-    """Review round 3: never the right orders without the asked amount."""
+    """Review round 3 and the narrow check: never the right orders without
+    the asked amount ("total" is a word of total_amount)."""
     result = answer(prepared, question)
     if result.status == CANNOT_ANSWER:
         assert result.chosen is None, question
@@ -229,7 +237,6 @@ def test_an_asked_column_is_shown_or_the_question_is_refused(
     "question",
     [
         "latest 2 orders per customer ordered",
-        "latest 2 total orders per customer",
         "latest 2 orders per customer id",
     ],
 )
@@ -240,6 +247,19 @@ def test_phrasings_with_no_other_column_are_still_answered(
     assert result.status == ANSWERED, question
     expected = by_hand(joins_shop_schema, PER_CUSTOMER.format(direction="DESC", n=2))
     assert order_ids(joins_shop_schema, result) == expected, question
+
+
+def test_ranking_by_total_is_refused_or_ranks_by_total_amount(
+    prepared: PreparedSchema,
+) -> None:
+    """ "latest 2 orders by total per customer": never a ranking by date
+    alone, and never without the amount."""
+    result = answer(prepared, "latest 2 orders by total per customer")
+    if result.status == CANNOT_ANSWER:
+        assert result.chosen is None
+        return
+    assert "total_amount" in result.chosen.query.sql
+    assert "orders.total_amount" in result.chosen.version.candidate.output_columns
 
 
 def test_last_2_complaints_per_order_is_refused_or_strictly_right(
