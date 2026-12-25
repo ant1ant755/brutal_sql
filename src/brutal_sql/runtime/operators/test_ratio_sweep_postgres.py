@@ -105,3 +105,45 @@ def test_every_ratio_at_the_default_caps_equals_the_hand_written_query(
         filled = fill_candidate(operator.apply(candidate, parameters))
         rows = connection.exec_driver_sql(filled.sql, filled.parameters).fetchall()
         assert normal(rows) == expected, candidate.candidate_id
+
+
+# ANT-119: SUM shares whose answer really splits across two or more non-zero
+# groups, so a candidate that duplicates or drops measure rows gets caught.
+ITEMS_BY_PRODUCT = f"FROM {S}.order_items i JOIN {S}.products p ON p.id = i.product_id"
+SPLIT_SUM_SHARES = {
+    "share of quantity by title": f"""SELECT p.title,
+        SUM(i.quantity)::numeric / SUM(SUM(i.quantity)) OVER ()
+        {ITEMS_BY_PRODUCT} GROUP BY 1""",
+    "share of quantity by order": f"""SELECT i.order_id,
+        SUM(i.quantity)::numeric / SUM(SUM(i.quantity)) OVER ()
+        FROM {S}.order_items i GROUP BY 1""",
+}
+
+
+@pytest.mark.parametrize(
+    "question, shares",
+    [
+        ("share of quantity by title", [("Notebook", 0.125), ("Pen", 0.875)]),
+        ("share of quantity by order", [(10, 0.375), (11, 0.625)]),
+    ],
+)
+def test_split_sum_share_hand_written_query_has_two_non_zero_groups(
+    connection: Connection, question: str, shares: list[tuple]
+) -> None:
+    query = SPLIT_SUM_SHARES[question]
+    assert normal(connection.exec_driver_sql(query).fetchall()) == shares
+
+
+@pytest.mark.parametrize("question", sorted(SPLIT_SUM_SHARES))
+def test_every_split_sum_share_at_the_default_caps_equals_the_hand_written_query(
+    graph: Graph, summed: list[Candidate], connection: Connection, question: str
+) -> None:
+    expected = normal(connection.exec_driver_sql(SPLIT_SUM_SHARES[question]).fetchall())
+    assert len(expected) >= 2 and all(share for _, share in expected), expected
+    operator, parameters = RatioOperator(graph), ratio_parameters(question)
+    applied = [c for c in summed if operator.applies_to(c, parameters)]
+    assert applied, f"no candidate took {question!r}"
+    for candidate in applied:
+        filled = fill_candidate(operator.apply(candidate, parameters))
+        rows = connection.exec_driver_sql(filled.sql, filled.parameters).fetchall()
+        assert normal(rows) == expected, candidate.candidate_id
