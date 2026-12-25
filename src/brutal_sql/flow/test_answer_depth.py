@@ -39,7 +39,7 @@ def test_a_question_without_a_group_never_builds_the_full_ranking(
     question = "latest 2 rows"
     top = top_of(question)
     monkeypatch.setattr(answer_depth, "retrieve", no_ranking)
-    assert deeper_matches_of(PREPARED, question, top, read_hints(question)) == []
+    assert deeper_matches_of(PREPARED, question, top, read_hints(question), []) == []
 
 
 def test_a_grouped_question_ranks_every_candidate_and_stays_bounded(
@@ -54,7 +54,7 @@ def test_a_grouped_question_ranks_every_candidate_and_stays_bounded(
     assert grouping_hints(GROUPED, read_hints(GROUPED))
     top = top_of(GROUPED)
     monkeypatch.setattr(answer_depth, "retrieve", counting)
-    found = deeper_matches_of(PREPARED, GROUPED, top, read_hints(GROUPED))
+    found = deeper_matches_of(PREPARED, GROUPED, top, read_hints(GROUPED), [])
     assert asked == [len(PREPARED.candidates)]
     top_ids = {match.candidate.candidate_id for match in top}
     assert all(match.candidate.candidate_id not in top_ids for match in found)
@@ -64,7 +64,7 @@ def test_a_grouped_question_ranks_every_candidate_and_stays_bounded(
 
 def test_what_is_not_a_prepared_schema_is_refused() -> None:
     with pytest.raises(OperatorError, match="not a PreparedSchema"):
-        deeper_matches_of("shop", GROUPED, [], read_hints(GROUPED))
+        deeper_matches_of("shop", GROUPED, [], read_hints(GROUPED), [])
 
 
 @pytest.mark.parametrize(
@@ -75,4 +75,4 @@ def test_a_bad_question_or_bad_hints_are_refused(
     question: object, hints: object
 ) -> None:
     with pytest.raises(OperatorError, match="needs the question"):
-        deeper_matches_of(PREPARED, question, [], hints)
+        deeper_matches_of(PREPARED, question, [], hints, [])

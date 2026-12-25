@@ -216,16 +216,16 @@ def _scored_versions(
     retrieved: Answer,
     limits: PipelineLimits | None,
 ) -> list[ScoredVersion]:
-    """Expand the retrieved matches, and the deeper ones a per-group hint
-    needs (deeper_matches_of), into versions; score each against question."""
+    """Expand the top-k and deeper matches into versions; score each one."""
+    top = retrieved.matches
     versions = expand_candidates(
         question,
-        retrieved.matches,
+        top,
         hints,
         values,
         graph=prepared.graph,
         limits=limits,
-        deeper=deeper_matches_of(prepared, question, retrieved.matches, hints),
+        deeper=deeper_matches_of(prepared, question, top, hints, values),
     )
     return score_versions(
         question, versions, encoder=prepared.encoder, cache=prepared.cache

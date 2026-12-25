@@ -13,18 +13,15 @@ import pytest
 from brutal_sql.candidates import Caps, build_candidates
 from brutal_sql.db.connection_settings import ConnectionSettings
 from brutal_sql.flow.answer_depth import deeper_matches_of
-from brutal_sql.flow.answer_question import ANSWERED, Answer
+from brutal_sql.flow.answer_question import ANSWERED, CANNOT_ANSWER, Answer
 from brutal_sql.flow.answer_question import answer_with_operators as answer
 from brutal_sql.flow.prepared_schema import PreparedSchema, prepare_schema
 from brutal_sql.flow.size_estimate import MAX_CANDIDATES
 from brutal_sql.flow.test_golden_count_postgres import ANNOTATIONS_FILE
 from brutal_sql.runtime import extract_values, read_hints
+from brutal_sql.runtime.operators.sql_clauses import joined_tables
 from brutal_sql.runtime.pipeline import expand_candidates
-from brutal_sql.runtime.pipeline_depth import (
-    DEFAULT_PER_OPERATOR,
-    grouping_hints,
-    keeps_table_rows,
-)
+from brutal_sql.runtime.pipeline_depth import DEFAULT_PER_OPERATOR, grouping_hints
 from brutal_sql.scoring import DEFAULT_TOP_K, MiniLMEncoder, retrieve
 from brutal_sql.scoring.retrieve import Match
 from brutal_sql.sql.test_join_builder_postgres import open_connection
@@ -125,16 +122,18 @@ def test_one_order_per_customer_matches_hand_written_sql(
     assert order_ids(joins_shop_schema, result) == expected, question
 
 
-def test_the_deeper_matches_are_few_and_keep_one_tables_rows(
+def test_the_deeper_matches_are_few_and_hold_the_customer_and_orders(
     prepared: PreparedSchema,
 ) -> None:
-    top, ranking = top_and_ranking(prepared, LATEST_2)
+    top, _ = top_and_ranking(prepared, LATEST_2)
     hints = read_hints(LATEST_2)
-    found = deeper_matches_of(prepared, LATEST_2, top, hints)
+    found = deeper_matches_of(prepared, LATEST_2, top, hints, [])
     assert 1 <= len(found) <= DEFAULT_PER_OPERATOR
     assert all(match.rank > DEFAULT_TOP_K for match in found)
-    assert all(keeps_table_rows(prepared.graph, m.candidate) for m in found)
-    assert found == deeper_matches_of(prepared, LATEST_2, top, hints)
+    for match in found:
+        assert {"customer", "orders"} <= joined_tables(match.candidate.sql_template)
+        assert "order_items" not in joined_tables(match.candidate.sql_template)
+    assert found == deeper_matches_of(prepared, LATEST_2, top, hints, [])
 
 
 @pytest.mark.parametrize(
@@ -147,28 +146,75 @@ def test_a_question_without_a_group_gets_no_deeper_match(
     top, _ = top_and_ranking(prepared, question)
     hints = read_hints(question)
     assert grouping_hints(question, hints) == {}
-    assert deeper_matches_of(prepared, question, top, hints) == []
+    assert deeper_matches_of(prepared, question, top, hints, []) == []
 
 
-def test_a_deeper_match_never_joins_a_union_pair(
-    joins_shop_schema: ConnectionSettings, prepared: PreparedSchema
+@pytest.mark.parametrize(
+    ("question", "expected"),
+    [
+        ("first 2 orders per customer that contain order items", [10, 11]),
+        ("latest order per customer from the UK", [11]),
+        ("latest order per customer named Alice", [11]),
+        ("latest order per customer in Germany", [12]),
+    ],
+)
+def test_a_filter_the_deeper_path_cannot_read_is_never_answered_wrong(
+    prepared: PreparedSchema,
+    joins_shop_schema: ConnectionSettings,
+    question: str,
+    expected: list[int],
 ) -> None:
-    built = {c.candidate_id: c for c in build_candidates(prepared.graph, 3, 1, 1, 1)}
-    ordered = built[
-        "customer+orders[orders_customer_id_fkey:semi:customer]/v0/r:customer"
-    ]
-    complained = built[
-        "complaints+customer[complaints_customer_id_fkey:semi:customer]/v0/r:customer"
-    ]
+    """The PR #115 review's questions: refused, or the hand-written rows.
+
+    "orders that have order items with total amount below the customer's
+    average" is wrong on main (AVG of quantity); it gets no deeper match
+    (below), so it stays as on main: a follow-up, not this ticket."""
+    result = answer(prepared, question)
+    if result.status == CANNOT_ANSWER:
+        assert result.chosen is None, question
+        return
+    assert order_ids(joins_shop_schema, result) == expected, question
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "latest order per customer from the UK",
+        "first 2 orders per customer that contain order items",
+        "latest 2 orders per customer placed in 2026",
+        "orders that have order items with total amount below the customer's average",
+    ],
+)
+def test_a_question_the_deeper_path_cannot_fully_read_gets_no_deeper_match(
+    prepared: PreparedSchema, question: str
+) -> None:
+    top, _ = top_and_ranking(prepared, question)
+    hints = read_hints(question)
+    values = extract_values(question, prepared.graph, hints)
+    assert grouping_hints(question, hints), "it has a per-group hint"
+    assert deeper_matches_of(prepared, question, top, hints, values) == []
+
+
+ORDERED = "customer+orders[orders_customer_id_fkey:semi:customer]/v0/r:customer"
+COMPLAINED = (
+    "complaints+customer[complaints_customer_id_fkey:semi:customer]/v0/r:customer"
+)
+
+
+def test_a_deeper_match_never_joins_a_union_pair(prepared: PreparedSchema) -> None:
+    built = {
+        candidate.candidate_id: candidate
+        for candidate in build_candidates(prepared.graph, 3, 1, 1, 1)
+    }
+    first, second = Match(built[ORDERED], 0.5, 1), Match(built[COMPLAINED], 0.5, 2)
     question = "customers who placed an order or made a complaint"
     hints = read_hints(question)
     values = extract_values(question, prepared.graph, hints)
-    first, second = Match(ordered, 0.5, 1), Match(complained, 0.5, 2)
     paired = expand_candidates(
         question, [first, second], hints, values, graph=prepared.graph
     )
     alone = expand_candidates(
         question, [first], hints, values, graph=prepared.graph, deeper=[second]
     )
-    assert any(v.operators == ("union",) for v in paired)
-    assert not any(v.operators == ("union",) for v in alone)
+    assert any(version.operators == ("union",) for version in paired)
+    assert not any(version.operators == ("union",) for version in alone)

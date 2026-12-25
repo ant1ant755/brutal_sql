@@ -9,17 +9,16 @@ customer" is never used and the question is refused.
 deeper_matches finds those candidates. It reads only the hints that name a
 group (a "partition": "per customer", "the customer's previous order") and
 whose operator is top-N per group, previous row / running total, or the
-per-group compare. For each such hint no top-k candidate accepts, it takes
-the best-ranked candidates further down the full ranking that the operator
-accepts, at most per_operator of them per operator, keeping their own
-rank. A deeper candidate must hold exactly one table's rows, each once
-(keeps_table_rows: no filter, semi- or anti-join, no LEFT JOIN that adds
-rows, no grouping): it was picked for the operator, not for its sentence,
-so it may not change the rows the question asks about by itself. The
-question's own filters are still applied by the pipeline's WHERE stage.
-The result is deterministic (ranking order) and bounded; the extra
-matches go through the pipeline's stages like the top-k (expand_candidates
-deeper=...), so its version limit still holds.
+per-group compare, and only for a plain question (depth_guards: no value,
+no word the pipeline cannot read, such as a name or a place). For each
+such hint no top-k candidate accepts, it takes the best-ranked candidates
+further down the full ranking that name every table of the question, that
+the operator accepts, and whose rows are exactly the rows of the table
+the operator ranks (no filter, semi- or anti-join, no join that repeats
+or drops a row of that table): at most per_operator of them per operator,
+keeping their own rank. The result is deterministic (ranking order) and
+bounded; the extra matches go through the pipeline's stages like the
+top-k (expand_candidates deeper=...), so its version limit still holds.
 
 Other hints never go deeper: an ORDER BY or overall compare hint fits
 hundreds of candidates, and a per-group compare with no partition is read
@@ -31,15 +30,21 @@ operator only accepts after a WHERE or AGG fill is not found.
 """
 
 from collections.abc import Sequence
+from dataclasses import dataclass
+from itertools import islice
 
 from brutal_sql.candidates import Candidate
 from brutal_sql.graph import Graph
+from brutal_sql.runtime.depth_guards import (
+    is_plain_question,
+    keeps_ranked_rows,
+    names_every_table,
+)
 from brutal_sql.runtime.hints import Hint
 from brutal_sql.runtime.operator import Operator, OperatorError
-from brutal_sql.runtime.operators.sql_clauses import joined_tables
-from brutal_sql.runtime.operators.window_rows import rows_are_table_rows
 from brutal_sql.runtime.pipeline_hints import stage_hints
 from brutal_sql.runtime.pipeline_steps import pipeline_registry
+from brutal_sql.runtime.value_model import Value
 from brutal_sql.scoring.retrieve import Match
 
 GROUPING_OPERATORS = ("top_n_per_group", "window", "compare_group")
@@ -56,7 +61,9 @@ def grouping_hints(question: str, hints: Sequence[Hint]) -> dict[str, tuple[Hint
     """
     routed = stage_hints(question, hints)
     found = {
-        operator: tuple(h for h in routed.get(operator, ()) if _has_partition(h))
+        operator: tuple(
+            hint for hint in routed.get(operator, ()) if _has_partition(hint)
+        )
         for operator in GROUPING_OPERATORS
     }
     return {operator: kept for operator, kept in found.items() if kept}
@@ -69,43 +76,84 @@ def deeper_matches(
     ranking: Sequence[Match],
     *,
     graph: Graph,
+    values: Sequence[Value],
     per_operator: int = DEFAULT_PER_OPERATOR,
 ) -> list[Match]:
     """Return the matches of ranking, beyond top, a grouping operator needs.
 
-    For each grouping hint (grouping_hints) that no match of top accepts,
-    the first per_operator matches of ranking not in top that keep one
-    table's rows (keeps_table_rows) and that the operator accepts with one
-    of those hints. Listed once each, in ranking
-    order. Raises OperatorError if an argument has the wrong type or
-    per_operator is not an int of at least 1.
+    Nothing unless the question is plain (depth_guards.is_plain_question:
+    no value, only known words). Then, for each grouping hint
+    (grouping_hints) that no match of top accepts: the first per_operator
+    matches of ranking not in top that name every table of the question
+    (names_every_table), that the operator accepts with one of those hints
+    and whose rows are the rows of the table it ranks (keeps_ranked_rows).
+    Each is listed once, in ranking order. Raises OperatorError if an
+    argument has the wrong type or per_operator is not an int of at least 1.
     """
-    _check_input(question, hints, top, ranking, graph, per_operator)
-    registry = pipeline_registry(graph)
+    _check_input(question, hints, (top, ranking), (graph, values), per_operator)
+    routed = grouping_hints(question, hints)
+    every_hint = tuple(
+        hint for found in stage_hints(question, hints).values() for hint in found
+    )
+    if not routed or not is_plain_question(question, every_hint, tuple(values), graph):
+        return []
     top_ids = {match.candidate.candidate_id for match in top}
     below = [
         match
         for match in ranking
         if match.candidate.candidate_id not in top_ids
-        and keeps_table_rows(graph, match.candidate)
+        and names_every_table(question, match.candidate, graph)
     ]
-    chosen: set[str] = set()
-    for name, routed in grouping_hints(question, hints).items():
-        operator = registry.get(name)
-        if any(_accepts(operator, match, routed, question) for match in top):
-            continue
-        found = [m for m in below if _accepts(operator, m, routed, question)]
-        chosen.update(m.candidate.candidate_id for m in found[:per_operator])
+    chosen = _chosen_ids(_Search(question, graph, top, below, per_operator), routed)
     return [match for match in below if match.candidate.candidate_id in chosen]
 
 
-def keeps_table_rows(graph: Graph, candidate: Candidate) -> bool:
-    """Return True if the candidate's rows are exactly the rows of one of
-    its tables, each once (window_rows.rows_are_table_rows)."""
-    sql = candidate.sql_template
-    return any(
-        rows_are_table_rows(graph, sql, table) for table in sorted(joined_tables(sql))
-    )
+@dataclass(frozen=True)
+class _Search:
+    """What the search for deeper matches reads."""
+
+    question: str
+    graph: Graph
+    top: Sequence[Match]
+    below: Sequence[Match]
+    per_operator: int
+
+
+def _chosen_ids(search: _Search, routed: dict[str, tuple[Hint, ...]]) -> set[str]:
+    """Return the ids of the deeper matches each grouping operator takes."""
+    registry = pipeline_registry(search.graph)
+    chosen: set[str] = set()
+    for name, group_hints in routed.items():
+        operator = registry.get(name)
+        if any(
+            _accepts(operator, match, group_hints, search.question)
+            for match in search.top
+        ):
+            continue
+        fitting = (
+            match
+            for match in search.below
+            if _fits(search, operator, match.candidate, group_hints)
+        )
+        chosen.update(
+            match.candidate.candidate_id
+            for match in islice(fitting, search.per_operator)
+        )
+    return chosen
+
+
+def _fits(
+    search: _Search, operator: Operator, candidate: Candidate, hints: Sequence[Hint]
+) -> bool:
+    """Return True if the operator applies to candidate with one of hints,
+    and ranks each row of its table once there (keeps_ranked_rows)."""
+    for hint in hints:
+        parameters = {"hint": hint, "question": search.question}
+        if operator.applies_to(candidate, parameters) and keeps_ranked_rows(
+            search.graph, operator, candidate, parameters
+        ):
+            return True
+    return False
 
 
 def _accepts(
@@ -126,12 +174,13 @@ def _has_partition(hint: Hint) -> bool:
 def _check_input(
     question: object,
     hints: object,
-    top: object,
-    ranking: object,
-    graph: object,
+    match_lists: tuple[object, object],
+    graph_and_values: tuple[object, object],
     per_operator: object,
 ) -> None:
-    """Raise OperatorError unless every argument has the right type."""
+    """Raise OperatorError unless every argument has the right type;
+    match_lists is (top, ranking), graph_and_values (graph, values)."""
+    graph, values = graph_and_values
     if not isinstance(question, str):
         raise OperatorError(f"question must be a string, got {type(question).__name__}")
     if not isinstance(graph, Graph):
@@ -140,8 +189,9 @@ def _check_input(
         raise OperatorError("per_operator must be an int of at least 1")
     for name, items, kind in (
         ("hints", hints, Hint),
-        ("top", top, Match),
-        ("ranking", ranking, Match),
+        ("top", match_lists[0], Match),
+        ("ranking", match_lists[1], Match),
+        ("values", values, Value),
     ):
         if not isinstance(items, Sequence) or not all(
             isinstance(item, kind) for item in items

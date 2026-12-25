@@ -5,7 +5,7 @@ import dataclasses
 import pytest
 
 from brutal_sql.candidates import Candidate
-from brutal_sql.runtime import read_hints
+from brutal_sql.runtime import extract_values, read_hints
 from brutal_sql.runtime.operator import OperatorError
 from brutal_sql.runtime.operators.test_window import (
     FROM,
@@ -18,7 +18,6 @@ from brutal_sql.runtime.pipeline_depth import (
     DEFAULT_PER_OPERATOR,
     deeper_matches,
     grouping_hints,
-    keeps_table_rows,
 )
 from brutal_sql.scoring.retrieve import Match
 
@@ -72,6 +71,18 @@ GROUPED = named(
         'GROUP BY "orders"."customer_id", "orders"."ordered_at"',
     ),
 )
+CUSTOMER_ORDER_ITEMS = named(
+    "customer_order_items",
+    plain(
+        ("customer.id",) + ORDER_COLUMNS + ("order_items.id",),
+        FROM["customer"],
+        CUSTOMER_JOIN,
+        'JOIN "shop"."order_items" AS "order_items" ON '
+        '"order_items"."order_id" = "orders"."id"',
+    ),
+)
+"""customer JOIN orders JOIN order_items: order_items rows, so each order
+repeats once per item."""
 CUSTOMERS = named(
     "customers", plain(("customer.id", "customer.country"), FROM["customer"])
 )
@@ -88,12 +99,14 @@ def deeper(
 ) -> list[Match]:
     """Return the deeper matches of a ranking whose first top_count are top."""
     ranking = ranked(*candidates)
+    hints = read_hints(question)
     return deeper_matches(
         question,
-        read_hints(question),
+        hints,
         ranking[:top_count],
         ranking,
         graph=GRAPH,
+        values=extract_values(question, GRAPH, hints),
         **options,
     )
 
@@ -141,17 +154,19 @@ def test_order_limit_overall_compare_and_ungrouped_hints_never_go_deeper(
 
 
 def test_the_per_group_candidate_below_the_top_k_is_brought_in() -> None:
-    found = deeper(LATEST_2, 1, CUSTOMERS, LEFT_MANY, FILTERED, GROUPED, ORDERS)
-    assert ids(found) == ["orders"]
+    found = deeper(
+        LATEST_2, 1, CUSTOMERS, LEFT_MANY, FILTERED, GROUPED, CUSTOMER_ORDERS
+    )
+    assert ids(found) == ["customer_orders"]
     assert found[0].rank == 5, "a deeper match keeps its own rank"
 
 
 def test_nothing_goes_deeper_when_a_top_match_takes_the_hint() -> None:
-    assert deeper(LATEST_2, 2, CUSTOMERS, ORDERS, CUSTOMER_ORDERS) == []
+    assert deeper(LATEST_2, 2, CUSTOMERS, CUSTOMER_ORDERS, ORDERS) == []
 
 
 def test_at_most_per_operator_deeper_matches_in_ranking_order() -> None:
-    copies = [named(f"orders_{n}", ORDERS) for n in range(5)]
+    copies = [named(f"orders_{n}", CUSTOMER_ORDERS) for n in range(5)]
     found = deeper(LATEST_2, 1, CUSTOMERS, *copies)
     assert DEFAULT_PER_OPERATOR == 3
     assert ids(found) == ["orders_0", "orders_1", "orders_2"]
@@ -164,32 +179,37 @@ def test_the_result_is_the_same_every_time() -> None:
 
 
 def test_rows_changing_candidates_are_never_brought_in() -> None:
-    assert deeper(LATEST_2, 1, CUSTOMERS, LEFT_MANY, FILTERED, GROUPED) == []
+    changing = (LEFT_MANY, FILTERED, GROUPED, CUSTOMER_ORDER_ITEMS)
+    assert deeper(LATEST_2, 1, CUSTOMERS, *changing) == []
+
+
+def test_a_candidate_missing_a_table_of_the_question_is_not_brought_in() -> None:
+    """ORDERS holds no customer table, though "per customer" partitions it."""
+    assert deeper(LATEST_2, 1, CUSTOMERS, ORDERS) == []
 
 
 def test_a_window_hint_brings_in_a_three_table_tree() -> None:
-    question = "order items with running total of quantity per customer"
+    question = "running total of quantity per customer"
     found = deeper(question, 1, CUSTOMERS, LEFT_MANY, ITEMS)
     assert ids(found) == ["items"]
 
 
-def test_a_candidate_with_exactly_one_tables_rows_is_kept() -> None:
-    assert keeps_table_rows(GRAPH, ORDERS)
-    assert keeps_table_rows(GRAPH, CUSTOMER_ORDERS)
-    assert keeps_table_rows(GRAPH, ITEMS)
-    assert keeps_table_rows(GRAPH, CUSTOMERS)
-
-
-@pytest.mark.parametrize("candidate", [LEFT_MANY, FILTERED, GROUPED])
-def test_a_filter_a_row_adding_left_join_or_a_grouping_is_not_kept(
-    candidate: Candidate,
+@pytest.mark.parametrize(
+    "question",
+    [
+        "latest order per customer from the UK",
+        "latest order per customer named Alice",
+        "latest order per customer in Germany",
+        "first 2 orders per customer that contain order items",
+        "latest 2 orders per customer placed in 2026",
+        "latest 2 orders per customer with total amount more than 5",
+    ],
+)
+def test_a_question_with_a_value_or_an_unread_word_never_goes_deeper(
+    question: str,
 ) -> None:
-    assert not keeps_table_rows(GRAPH, candidate)
-
-
-def test_a_renamed_table_is_not_kept() -> None:
-    renamed = named("renamed", plain(("o.id",), 'FROM "shop"."orders" AS "o"'))
-    assert not keeps_table_rows(GRAPH, renamed)
+    candidates = (CUSTOMERS, CUSTOMER_ORDERS, CUSTOMER_ORDER_ITEMS)
+    assert deeper(question, 1, *candidates) == []
 
 
 @pytest.mark.parametrize(
@@ -201,6 +221,8 @@ def test_a_renamed_table_is_not_kept() -> None:
         {"top": [ORDERS]},
         {"ranking": None},
         {"graph": "shop"},
+        {"values": None},
+        {"values": ["2026"]},
         {"per_operator": 0},
         {"per_operator": True},
         {"per_operator": 2.0},
@@ -214,6 +236,7 @@ def test_wrong_arguments_raise(arguments: dict[str, object]) -> None:
         "top": ranking[:1],
         "ranking": ranking,
         "graph": GRAPH,
+        "values": [],
         "per_operator": 3,
     } | arguments
     question, hints, top, ranking = (

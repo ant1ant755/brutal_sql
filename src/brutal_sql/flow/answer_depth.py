@@ -14,6 +14,7 @@ from brutal_sql.flow.prepared_schema import PreparedSchema
 from brutal_sql.runtime.hints import Hint
 from brutal_sql.runtime.operator import OperatorError
 from brutal_sql.runtime.pipeline_depth import deeper_matches, grouping_hints
+from brutal_sql.runtime.value_model import Value
 from brutal_sql.scoring.retrieve import Match, retrieve
 
 
@@ -22,10 +23,11 @@ def deeper_matches_of(
     question: str,
     matches: Sequence[Match],
     hints: Sequence[Hint],
+    values: Sequence[Value],
 ) -> list[Match]:
     """Return the matches below matches (the retrieved top-k) that a
-    per-group hint of the question needs (pipeline_depth.deeper_matches);
-    [] when the question has no per-group hint.
+    per-group hint of the question needs (pipeline_depth.deeper_matches,
+    which reads values); [] when the question has no per-group hint.
 
     Raises OperatorError if prepared is not a PreparedSchema, question is
     not a string or hints is not a sequence of Hint, and every error of
@@ -45,9 +47,11 @@ def deeper_matches_of(
         encoder=prepared.encoder,
         cache=prepared.cache,
     )
-    return deeper_matches(question, hints, matches, ranking, graph=prepared.graph)
+    return deeper_matches(
+        question, hints, matches, ranking, graph=prepared.graph, values=values
+    )
 
 
 def _all_hints(hints: object) -> bool:
     """Return True if hints is a sequence of Hint."""
-    return isinstance(hints, Sequence) and all(isinstance(h, Hint) for h in hints)
+    return isinstance(hints, Sequence) and all(isinstance(hint, Hint) for hint in hints)
