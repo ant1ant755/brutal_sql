@@ -2,38 +2,43 @@
 
 pipeline_depth brings in candidates from below the top-k for a per-group
 hint. A deeper candidate was picked for its operator, not for its
-sentence, so it must not be able to answer a question it only partly
-reads. Two guards, both strict:
+sentence, so the rule is the simplest strict one:
 
-* is_plain_question: the question asks only for the per-group reading.
-  It has no extracted value (no number other than the operator's own N,
-  no date, money or label), and every word is accounted for: a word of a
-  hint, of a graph table or column name, or one of a few function words
-  ("the", "of", "per", ...). A name, a place or any other word the
-  pipeline cannot apply ("Alice", "UK", "contain") means no deeper
-  candidate is used, so the question is answered (or refused) as from
-  the top-k alone.
-* keeps_ranked_rows: the candidate's rows are exactly the rows of the
-  table the operator ranks (window_rows.rows_are_table_rows on that
-  table): that table alone, or with only joins that add and drop no row.
-  "customer JOIN orders JOIN order_items" holds order_items rows, so a
-  top-N over orders would see an order once per item: refused.
-  names_every_table: every table word of the question ("orders",
-  "items", "ordered") names a table of the candidate.
+* is_plain_question: the question has no extracted value (no number other
+  than the operator's own N, no date, money or label), and every word is
+  a word of a hint, of a graph table or column name, or one of a few
+  function words ("the", "of", "per", ...). A name, a place or any other
+  word the pipeline cannot apply ("Alice", "UK", "contain") means no
+  deeper candidate is used.
+* fits_single_table: the candidate reads one table only (a FROM line and
+  nothing after it: no JOIN, no WHERE / EXISTS, no grouping). The noun the
+  question ranks (the last table word before the partition phrase,
+  "orders" in "latest 2 orders per customer") names that table; every
+  other table word is the partition's table; every column word is a column
+  of that table.
+* window_fits: in the operator's SQL, the window call's argument and its
+  ORDER BY column come from that table, and its PARTITION BY column is a
+  NOT NULL foreign key from that table to the partition's table (a NULL
+  key would make a group of rows that have no group).
 
-What this guarantees for a deeper version: it reads every word of the
-question, and the operator ranks each row of its table exactly once.
+What this guarantees for a deeper version: it ranks the rows of the one
+table the question ranks, each row once, by a column of that table, in
+groups that are rows of the partition's table, and the question has no
+word or value the version does not read. Re-scoring still chooses among
+the top-k and the deeper versions.
+
+Limit: the window call is read from the operator's SQL text with a
+regular expression that allows no nested call in its argument; an
+operator writing one never goes deeper.
 """
 
 import re
 
 from brutal_sql.candidates import Candidate
-from brutal_sql.graph import Graph
+from brutal_sql.graph import EdgeType, Graph
 from brutal_sql.runtime.hints import Hint
-from brutal_sql.runtime.operator import Operator
 from brutal_sql.runtime.operators.partition_columns import singular
-from brutal_sql.runtime.operators.sql_clauses import joined_tables
-from brutal_sql.runtime.operators.window_rows import rows_are_table_rows
+from brutal_sql.runtime.operators.ratio_joins import FROM_LINE, own_name, unquote
 from brutal_sql.runtime.value_model import Value
 from brutal_sql.runtime.value_negations import is_table_word, table_words
 from brutal_sql.sentences.roles import readable_name
@@ -44,7 +49,8 @@ FUNCTION_WORDS = frozenset(
 """Words a plain per-group question may hold besides hint and graph words."""
 WORD = re.compile(r"[a-z0-9]+")
 WINDOW_CALL = re.compile(r"\w+\(([^()]*)\) OVER \(([^()]*)\)")
-QUOTED_TABLE = re.compile(r'"((?:[^"]|"")+)"\."')
+QUOTED_COLUMN = re.compile(r'"((?:[^"]|"")+)"\."((?:[^"]|"")+)"')
+PARTITION = re.compile(r'PARTITION BY "((?:[^"]|"")+)"\."((?:[^"]|"")+)"')
 
 
 def is_plain_question(
@@ -53,53 +59,140 @@ def is_plain_question(
     """Return True if the question has no value and only known words."""
     if values:
         return False
-    known = _hint_words(hints) | _column_words(graph) | FUNCTION_WORDS
+    known = _hint_words(hints) | column_words(graph) | FUNCTION_WORDS
     tables = table_words(graph)
     return all(
-        word in known or is_table_word(word, tables)
-        for word in WORD.findall(question.lower().replace("'s", ""))
+        word in known or is_table_word(word, tables) for word in words_of(question)
     )
 
 
-def names_every_table(question: str, candidate: Candidate, graph: Graph) -> bool:
-    """Return True if every table word of the question is a word of one of
-    the candidate's tables."""
-    tables = table_words(graph)
-    held = frozenset(
-        singular(part)
-        for table in joined_tables(candidate.sql_template)
-        for part in readable_name(table).split()
-    )
-    return all(
-        is_table_word(word, held)
-        for word in WORD.findall(question.lower().replace("'s", ""))
-        if is_table_word(word, tables)
-    )
+def single_table(sql: str) -> str | None:
+    """Return the table a candidate reads when its SQL is one SELECT line
+    and one FROM line of a table under its own name; None otherwise."""
+    lines = sql.split("\n")
+    found = FROM_LINE.fullmatch(lines[1]) if len(lines) == 2 else None
+    if found is None or not own_name(found.group(2), found.group(3)):
+        return None
+    return unquote(found.group(2))
 
 
-def keeps_ranked_rows(
-    graph: Graph, operator: Operator, candidate: Candidate, parameters: dict
+def fits_single_table(
+    question: str, hint: Hint, candidate: Candidate, graph: Graph
 ) -> bool:
-    """Return True if the candidate's rows are exactly the rows of the
-    table the operator ranks with parameters, each once."""
-    table = ranked_table(operator.apply(candidate, parameters).sql_template)
-    return table is not None and rows_are_table_rows(
-        graph, candidate.sql_template, table
-    )
+    """Return True if the candidate reads one table, the question ranks
+    that table, and every other table and column word fits it."""
+    table = single_table(candidate.sql_template)
+    partition = str(hint.parameters.get("partition", ""))
+    if table is None or ranked_noun(question, hint, graph) != table:
+        return False
+    own_parts = _name_parts(table)
+    tables, own_columns = table_words(graph), column_words(graph, table)
+    for word in words_of(question):
+        if is_table_word(word, tables):
+            if not is_table_word(word, own_parts | {singular(partition)}):
+                return False
+        elif word in column_words(graph) and word not in own_columns:
+            return False
+    return True
 
 
-def ranked_table(sql: str) -> str | None:
-    """Return the table of the first window call of sql: the table of its
-    argument (SUM("t"."c") OVER ...), or with no argument (ROW_NUMBER())
-    the table of its ORDER BY column; None if there is none."""
+def ranked_noun(question: str, hint: Hint, graph: Graph) -> str | None:
+    """Return the table the question ranks: the last table named before the
+    hint's partition phrase, by all the words of its name ("orders" in
+    "latest 2 orders per customer", "order_items" in "top 1 order item by
+    quantity per customer"); None if there is none."""
+    partition = str(hint.parameters.get("partition", "")).lower()
+    spans = [
+        matched
+        for matched in hint.words
+        if partition and partition in matched.text.lower()
+    ]
+    if not spans:
+        return None
+    before = [singular(word) for word in words_of(question[: spans[0].start])]
+    names = {table: _name_words(table) for table in _tables(graph)}
+    for end in range(len(before), 0, -1):
+        named = [
+            table
+            for table, words in names.items()
+            if before[:end][-len(words) :] == words
+        ]
+        if named:
+            return max(named, key=lambda table: len(names[table]))
+    return None
+
+
+def window_fits(sql: str, table: str, partition: str, graph: Graph) -> bool:
+    """Return True if sql's first window call reads only table's columns
+    and partitions by a NOT NULL foreign key from table to partition."""
     call = WINDOW_CALL.search(sql)
     if call is None:
-        return None
-    argument, clause = call.groups()
-    if not QUOTED_TABLE.search(argument) and "ORDER BY " in clause:
-        argument = clause.split("ORDER BY ", 1)[1]
-    found = QUOTED_TABLE.search(argument)
-    return None if found is None else found.group(1).replace('""', '"')
+        return False
+    used = QUOTED_COLUMN.findall(" ".join(call.groups()))
+    keyed = PARTITION.search(call.group(2))
+    if not used or any(unquote_name(name) != table for name, _ in used):
+        return False
+    return keyed is not None and _is_required_key(
+        graph, table, unquote_name(keyed.group(2)), partition
+    )
+
+
+def words_of(question: str) -> list[str]:
+    """Return the lower-case words of the question, "'s" left out."""
+    return WORD.findall(question.lower().replace("'s", ""))
+
+
+def column_words(graph: Graph, table: str | None = None) -> frozenset[str]:
+    """Return the words of the column names of table (every table when
+    None), as written and singular."""
+    words = {
+        word
+        for node in graph.nodes
+        if table is None or node.name == table
+        for attribute in node.attributes
+        for name in (attribute.name, attribute.readable_name)
+        for word in WORD.findall(readable_name(name).lower())
+    }
+    return frozenset(words | {singular(word) for word in words})
+
+
+def unquote_name(name: str) -> str:
+    """Return a name read between double quotes, with "" made "."""
+    return name.replace('""', '"')
+
+
+def _is_required_key(graph: Graph, table: str, column: str, target: str) -> bool:
+    """Return True if table.column is a one-column NOT NULL foreign key to
+    the table whose singular name words hold target."""
+    node = next((node for node in graph.nodes if node.name == table), None)
+    return node is not None and any(
+        edge.edge_type is EdgeType.FORWARD
+        and not edge.nullable
+        and not edge.extra_column_pairs
+        and edge.source_field == column
+        and singular(target.lower()) in _name_parts(edge.target_table)
+        for edge in node.edges
+    )
+
+
+def _tables(graph: Graph) -> list[str]:
+    """Return the names of the graph's real tables (no mirror or derived)."""
+    return [
+        node.name
+        for node in graph.nodes
+        if node.mirror_of is None and node.derived_from is None
+    ]
+
+
+def _name_words(table: str) -> list[str]:
+    """Return the singular words of a table's name, in order."""
+    return [singular(part) for part in readable_name(table).split()]
+
+
+def _name_parts(table: str) -> frozenset[str]:
+    """Return the singular words of a table's name: order_items gives
+    "order" and "item"."""
+    return frozenset(singular(part) for part in readable_name(table).split())
 
 
 def _hint_words(hints: tuple[Hint, ...]) -> frozenset[str]:
@@ -110,16 +203,3 @@ def _hint_words(hints: tuple[Hint, ...]) -> frozenset[str]:
         for matched in hint.words
         for word in WORD.findall(matched.text.lower())
     )
-
-
-def _column_words(graph: Graph) -> frozenset[str]:
-    """Return the words of every column name of the graph, as written and
-    singular."""
-    words = {
-        word
-        for node in graph.nodes
-        for attribute in node.attributes
-        for name in (attribute.name, attribute.readable_name)
-        for word in WORD.findall(readable_name(name).lower())
-    }
-    return frozenset(words | {singular(word) for word in words})

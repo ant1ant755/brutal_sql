@@ -2,23 +2,30 @@
 
 import pytest
 
+from brutal_sql.candidates import Candidate
 from brutal_sql.runtime import extract_values, read_hints
 from brutal_sql.runtime.depth_guards import (
+    fits_single_table,
     is_plain_question,
-    keeps_ranked_rows,
-    names_every_table,
-    ranked_table,
+    ranked_noun,
+    single_table,
+    window_fits,
 )
-from brutal_sql.runtime.operators import TopNPerGroupOperator, WindowOperator
+from brutal_sql.runtime.hints import Hint
+from brutal_sql.runtime.operators import TopNPerGroupOperator
+from brutal_sql.runtime.pipeline_depth import grouping_hints
 from brutal_sql.runtime.pipeline_hints import stage_hints
 from brutal_sql.runtime.test_pipeline_depth import (
+    COMPLAINTS,
     CUSTOMER_ORDER_ITEMS,
     CUSTOMER_ORDERS,
-    CUSTOMERS,
+    FILTERED,
     GRAPH,
+    GROUPED,
     ITEMS,
     LATEST_2,
     LEFT_MANY,
+    ORDER_AMOUNTS,
     ORDERS,
 )
 
@@ -76,51 +83,105 @@ def test_a_value_a_name_a_place_or_an_unread_word_is_not_plain(question: str) ->
     assert not plain_question(question)
 
 
-def test_every_table_word_must_name_a_table_of_the_candidate() -> None:
-    assert names_every_table(LATEST_2, CUSTOMER_ORDERS, GRAPH)
-    assert not names_every_table(LATEST_2, ORDERS, GRAPH)
-    items_question = "running total of quantity per customer of order items"
-    assert names_every_table(items_question, ITEMS, GRAPH)
-    assert not names_every_table(items_question, CUSTOMER_ORDERS, GRAPH)
-    assert names_every_table("latest 2 per group", CUSTOMERS, GRAPH)
+def hint_of(question: str) -> Hint:
+    """Return the question's first grouping hint."""
+    found = grouping_hints(question, read_hints(question))
+    return next(hint for hints in found.values() for hint in hints)
 
 
-def test_the_ranked_table_is_read_from_the_window_call() -> None:
-    by_order = 'ROW_NUMBER() OVER (PARTITION BY "o"."c" ORDER BY "orders"."at" DESC)'
-    assert ranked_table(f"SELECT {by_order} AS rn") == "orders"
-    summed = 'SUM("order_items"."quantity") OVER (ORDER BY "orders"."at")'
-    assert ranked_table(f"SELECT {summed}") == "order_items"
-    average = 'AVG("orders"."total_amount") OVER (PARTITION BY "orders"."c")'
-    assert ranked_table(f"SELECT {average}") == "orders"
+def test_a_from_line_alone_is_a_single_table() -> None:
+    assert single_table(ORDERS.sql_template) == "orders"
+    assert single_table(COMPLAINTS.sql_template) == "complaints"
 
 
 @pytest.mark.parametrize(
-    "sql", ["SELECT 1", "SELECT ROW_NUMBER() OVER (PARTITION BY x) AS rn"]
+    "candidate",
+    [CUSTOMER_ORDERS, LEFT_MANY, CUSTOMER_ORDER_ITEMS, ITEMS, FILTERED, GROUPED],
 )
-def test_no_window_call_or_no_column_gives_no_ranked_table(sql: str) -> None:
-    assert ranked_table(sql) is None
+def test_a_join_a_filter_or_a_grouping_is_no_single_table(
+    candidate: Candidate,
+) -> None:
+    assert single_table(candidate.sql_template) is None
 
 
-def test_a_candidate_holding_the_ranked_tables_rows_is_kept() -> None:
-    assert keeps_ranked_rows(GRAPH, TOP_N, CUSTOMER_ORDERS, top_n_parameters())
-    window = WindowOperator(GRAPH)
-    question = "running total of quantity per customer"
-    (hint,) = stage_hints(question, read_hints(question))["window"]
-    parameters = {"hint": hint, "question": question}
-    assert keeps_ranked_rows(GRAPH, window, ITEMS, parameters)
+def test_a_renamed_table_is_no_single_table() -> None:
+    assert single_table('SELECT "o"."id"\nFROM "shop"."orders" AS "o"') is None
 
 
-def test_a_three_table_tree_that_repeats_the_ranked_rows_is_refused() -> None:
-    """customer JOIN orders JOIN order_items: one row per item, so a top-N
-    over orders would rank an order once per item."""
-    parameters = top_n_parameters()
-    assert TOP_N.applies_to(CUSTOMER_ORDER_ITEMS, parameters)
-    assert not keeps_ranked_rows(GRAPH, TOP_N, CUSTOMER_ORDER_ITEMS, parameters)
+@pytest.mark.parametrize(
+    ("question", "table"),
+    [
+        (LATEST_2, "orders"),
+        ("top 1 order by quantity per customer", "orders"),
+        ("top 1 order item by quantity per customer", "order_items"),
+        ("last 1 complaint per customer", "complaints"),
+    ],
+)
+def test_the_ranked_noun_is_the_last_table_before_the_partition(
+    question: str, table: str
+) -> None:
+    assert ranked_noun(question, hint_of(question), GRAPH) == table
 
 
-def test_a_left_join_that_adds_rows_is_refused() -> None:
-    """customer LEFT JOIN orders: a customer with no order adds a NULL row,
-    though top-N per group accepts it."""
-    parameters = top_n_parameters()
-    assert TOP_N.applies_to(LEFT_MANY, parameters)
-    assert not keeps_ranked_rows(GRAPH, TOP_N, LEFT_MANY, parameters)
+def test_no_table_before_the_partition_gives_no_ranked_noun() -> None:
+    question = "running total of total amount per customer"
+    assert ranked_noun(question, hint_of(question), GRAPH) is None
+
+
+def test_the_single_table_the_question_ranks_fits() -> None:
+    assert fits_single_table(LATEST_2, hint_of(LATEST_2), ORDERS, GRAPH)
+    question = "running total of total amount of orders per customer"
+    assert fits_single_table(question, hint_of(question), ORDER_AMOUNTS, GRAPH)
+
+
+@pytest.mark.parametrize(
+    ("question", "candidate"),
+    [
+        (LATEST_2, CUSTOMER_ORDERS),
+        (LATEST_2, COMPLAINTS),
+        ("top 2 orders by quantity per customer", ORDERS),
+        ("latest 2 orders per customer country", ORDERS),
+        ("latest 2 orders per customer of order items", ORDERS),
+    ],
+)
+def test_a_join_another_ranked_table_or_another_tables_word_does_not_fit(
+    question: str, candidate: Candidate
+) -> None:
+    assert not fits_single_table(question, hint_of(question), candidate, GRAPH)
+
+
+def test_a_window_in_the_table_by_a_not_null_key_fits() -> None:
+    applied = TOP_N.apply(ORDERS, top_n_parameters()).sql_template
+    assert window_fits(applied, "orders", "customer", GRAPH)
+
+
+@pytest.mark.parametrize(
+    ("sql", "table", "partition"),
+    [
+        (
+            'ROW_NUMBER() OVER (PARTITION BY "orders"."customer_id" ORDER BY '
+            '"order_items"."quantity" DESC)',
+            "orders",
+            "customer",
+        ),
+        (
+            'ROW_NUMBER() OVER (PARTITION BY "complaints"."order_id" ORDER BY '
+            '"complaints"."created_at" DESC)',
+            "complaints",
+            "order",
+        ),
+        (
+            'ROW_NUMBER() OVER (PARTITION BY "orders"."id" ORDER BY '
+            '"orders"."ordered_at" DESC)',
+            "orders",
+            "customer",
+        ),
+        ("SELECT 1", "orders", "customer"),
+    ],
+)
+def test_another_tables_column_a_nullable_group_or_no_window_does_not_fit(
+    sql: str, table: str, partition: str
+) -> None:
+    """quantity is an order_items column; complaints.order_id is nullable;
+    orders.id is no key to customer."""
+    assert not window_fits(f"SELECT {sql} AS rn", table, partition, GRAPH)

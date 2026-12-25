@@ -83,6 +83,18 @@ CUSTOMER_ORDER_ITEMS = named(
 )
 """customer JOIN orders JOIN order_items: order_items rows, so each order
 repeats once per item."""
+ORDER_AMOUNTS = named(
+    "order_amounts",
+    plain(ORDER_COLUMNS + ("orders.total_amount",), FROM["orders"]),
+)
+COMPLAINTS = named(
+    "complaints",
+    plain(
+        ("complaints.id", "complaints.order_id", "complaints.created_at"),
+        FROM["complaints"],
+    ),
+)
+"""complaints.order_id is a nullable key: a complaint with no order."""
 CUSTOMERS = named(
     "customers", plain(("customer.id", "customer.country"), FROM["customer"])
 )
@@ -155,18 +167,18 @@ def test_order_limit_overall_compare_and_ungrouped_hints_never_go_deeper(
 
 def test_the_per_group_candidate_below_the_top_k_is_brought_in() -> None:
     found = deeper(
-        LATEST_2, 1, CUSTOMERS, LEFT_MANY, FILTERED, GROUPED, CUSTOMER_ORDERS
+        LATEST_2, 1, CUSTOMERS, LEFT_MANY, FILTERED, GROUPED, CUSTOMER_ORDERS, ORDERS
     )
-    assert ids(found) == ["customer_orders"]
-    assert found[0].rank == 5, "a deeper match keeps its own rank"
+    assert ids(found) == ["orders"]
+    assert found[0].rank == 6, "a deeper match keeps its own rank"
 
 
 def test_nothing_goes_deeper_when_a_top_match_takes_the_hint() -> None:
-    assert deeper(LATEST_2, 2, CUSTOMERS, CUSTOMER_ORDERS, ORDERS) == []
+    assert deeper(LATEST_2, 2, CUSTOMERS, ORDERS, ORDER_AMOUNTS) == []
 
 
 def test_at_most_per_operator_deeper_matches_in_ranking_order() -> None:
-    copies = [named(f"orders_{n}", CUSTOMER_ORDERS) for n in range(5)]
+    copies = [named(f"orders_{n}", ORDERS) for n in range(5)]
     found = deeper(LATEST_2, 1, CUSTOMERS, *copies)
     assert DEFAULT_PER_OPERATOR == 3
     assert ids(found) == ["orders_0", "orders_1", "orders_2"]
@@ -174,24 +186,40 @@ def test_at_most_per_operator_deeper_matches_in_ranking_order() -> None:
 
 
 def test_the_result_is_the_same_every_time() -> None:
-    candidates = (CUSTOMERS, LEFT_MANY, ORDERS, ITEMS, CUSTOMER_ORDERS)
+    candidates = (CUSTOMERS, LEFT_MANY, ORDERS, ITEMS, ORDER_AMOUNTS)
     assert deeper(LATEST_2, 1, *candidates) == deeper(LATEST_2, 1, *candidates)
 
 
-def test_rows_changing_candidates_are_never_brought_in() -> None:
-    changing = (LEFT_MANY, FILTERED, GROUPED, CUSTOMER_ORDER_ITEMS)
-    assert deeper(LATEST_2, 1, CUSTOMERS, *changing) == []
+def test_a_joined_filtered_or_grouped_candidate_is_never_brought_in() -> None:
+    joined = (CUSTOMER_ORDERS, LEFT_MANY, CUSTOMER_ORDER_ITEMS, ITEMS)
+    assert deeper(LATEST_2, 1, CUSTOMERS, *joined, FILTERED, GROUPED) == []
 
 
-def test_a_candidate_missing_a_table_of_the_question_is_not_brought_in() -> None:
-    """ORDERS holds no customer table, though "per customer" partitions it."""
-    assert deeper(LATEST_2, 1, CUSTOMERS, ORDERS) == []
+def test_a_window_hint_brings_in_the_single_table_it_ranks() -> None:
+    question = "running total of total amount of orders per customer"
+    found = deeper(question, 1, CUSTOMERS, CUSTOMER_ORDERS, ORDER_AMOUNTS)
+    assert ids(found) == ["order_amounts"]
 
 
-def test_a_window_hint_brings_in_a_three_table_tree() -> None:
-    question = "running total of quantity per customer"
-    found = deeper(question, 1, CUSTOMERS, LEFT_MANY, ITEMS)
-    assert ids(found) == ["items"]
+@pytest.mark.parametrize(
+    "question",
+    [
+        "top 1 order by quantity per customer",
+        "top 2 orders by quantity per customer",
+        "running total of quantity of order items per customer",
+        "running total of total amount per customer",
+        "last 2 complaints per order",
+        "latest 2 orders per customer country",
+    ],
+)
+def test_ranking_another_tables_column_or_a_nullable_group_never_goes_deeper(
+    question: str,
+) -> None:
+    """Quantity is an order_items column; order_items has no key to customer;
+    no table is ranked before "per customer"; complaints.order_id is
+    nullable; "country" is no orders column."""
+    candidates = (CUSTOMERS, ORDERS, ORDER_AMOUNTS, ITEMS, COMPLAINTS)
+    assert deeper(question, 1, *candidates) == []
 
 
 @pytest.mark.parametrize(

@@ -12,11 +12,11 @@ whose operator is top-N per group, previous row / running total, or the
 per-group compare, and only for a plain question (depth_guards: no value,
 no word the pipeline cannot read, such as a name or a place). For each
 such hint no top-k candidate accepts, it takes the best-ranked candidates
-further down the full ranking that name every table of the question, that
-the operator accepts, and whose rows are exactly the rows of the table
-the operator ranks (no filter, semi- or anti-join, no join that repeats
-or drops a row of that table): at most per_operator of them per operator,
-keeping their own rank. The result is deterministic (ranking order) and
+further down the full ranking that read one table only (no JOIN, no
+WHERE / EXISTS, no grouping), the table the question ranks, whose window
+reads only that table and partitions by a NOT NULL foreign key to the
+partition's table (depth_guards): at most per_operator of them per
+operator, keeping their own rank. The result is deterministic (ranking order) and
 bounded; the extra matches go through the pipeline's stages like the
 top-k (expand_candidates deeper=...), so its version limit still holds.
 
@@ -36,9 +36,10 @@ from itertools import islice
 from brutal_sql.candidates import Candidate
 from brutal_sql.graph import Graph
 from brutal_sql.runtime.depth_guards import (
+    fits_single_table,
     is_plain_question,
-    keeps_ranked_rows,
-    names_every_table,
+    single_table,
+    window_fits,
 )
 from brutal_sql.runtime.hints import Hint
 from brutal_sql.runtime.operator import Operator, OperatorError
@@ -84,10 +85,11 @@ def deeper_matches(
     Nothing unless the question is plain (depth_guards.is_plain_question:
     no value, only known words). Then, for each grouping hint
     (grouping_hints) that no match of top accepts: the first per_operator
-    matches of ranking not in top that name every table of the question
-    (names_every_table), that the operator accepts with one of those hints
-    and whose rows are the rows of the table it ranks (keeps_ranked_rows).
-    Each is listed once, in ranking order. Raises OperatorError if an
+    matches of ranking not in top that read one table only, the table the
+    question ranks (fits_single_table), that the operator accepts with one
+    of those hints, and whose window reads only that table and partitions
+    by a NOT NULL foreign key (window_fits). Each is listed once, in
+    ranking order. Raises OperatorError if an
     argument has the wrong type or per_operator is not an int of at least 1.
     """
     _check_input(question, hints, (top, ranking), (graph, values), per_operator)
@@ -102,7 +104,7 @@ def deeper_matches(
         match
         for match in ranking
         if match.candidate.candidate_id not in top_ids
-        and names_every_table(question, match.candidate, graph)
+        and single_table(match.candidate.sql_template) is not None
     ]
     chosen = _chosen_ids(_Search(question, graph, top, below, per_operator), routed)
     return [match for match in below if match.candidate.candidate_id in chosen]
@@ -145,12 +147,22 @@ def _chosen_ids(search: _Search, routed: dict[str, tuple[Hint, ...]]) -> set[str
 def _fits(
     search: _Search, operator: Operator, candidate: Candidate, hints: Sequence[Hint]
 ) -> bool:
-    """Return True if the operator applies to candidate with one of hints,
-    and ranks each row of its table once there (keeps_ranked_rows)."""
+    """Return True if, for one of hints, the candidate is the one table the
+    question ranks (fits_single_table), the operator applies to it, and its
+    window stays in that table (window_fits)."""
+    table = single_table(candidate.sql_template)
     for hint in hints:
         parameters = {"hint": hint, "question": search.question}
-        if operator.applies_to(candidate, parameters) and keeps_ranked_rows(
-            search.graph, operator, candidate, parameters
+        if (
+            table is not None
+            and fits_single_table(search.question, hint, candidate, search.graph)
+            and operator.applies_to(candidate, parameters)
+            and window_fits(
+                operator.apply(candidate, parameters).sql_template,
+                table,
+                str(hint.parameters["partition"]),
+                search.graph,
+            )
         ):
             return True
     return False

@@ -19,7 +19,7 @@ from brutal_sql.flow.prepared_schema import PreparedSchema, prepare_schema
 from brutal_sql.flow.size_estimate import MAX_CANDIDATES
 from brutal_sql.flow.test_golden_count_postgres import ANNOTATIONS_FILE
 from brutal_sql.runtime import extract_values, read_hints
-from brutal_sql.runtime.operators.sql_clauses import joined_tables
+from brutal_sql.runtime.depth_guards import single_table
 from brutal_sql.runtime.pipeline import expand_candidates
 from brutal_sql.runtime.pipeline_depth import DEFAULT_PER_OPERATOR, grouping_hints
 from brutal_sql.scoring import DEFAULT_TOP_K, MiniLMEncoder, retrieve
@@ -122,7 +122,7 @@ def test_one_order_per_customer_matches_hand_written_sql(
     assert order_ids(joins_shop_schema, result) == expected, question
 
 
-def test_the_deeper_matches_are_few_and_hold_the_customer_and_orders(
+def test_the_deeper_matches_are_few_and_read_orders_alone(
     prepared: PreparedSchema,
 ) -> None:
     top, _ = top_and_ranking(prepared, LATEST_2)
@@ -131,8 +131,7 @@ def test_the_deeper_matches_are_few_and_hold_the_customer_and_orders(
     assert 1 <= len(found) <= DEFAULT_PER_OPERATOR
     assert all(match.rank > DEFAULT_TOP_K for match in found)
     for match in found:
-        assert {"customer", "orders"} <= joined_tables(match.candidate.sql_template)
-        assert "order_items" not in joined_tables(match.candidate.sql_template)
+        assert single_table(match.candidate.sql_template) == "orders"
     assert found == deeper_matches_of(prepared, LATEST_2, top, hints, [])
 
 
@@ -156,6 +155,8 @@ def test_a_question_without_a_group_gets_no_deeper_match(
         ("latest order per customer from the UK", [11]),
         ("latest order per customer named Alice", [11]),
         ("latest order per customer in Germany", [12]),
+        ("top 1 order by quantity per customer", [11, 12]),
+        ("top 2 orders by quantity per customer", [10, 11, 12]),
     ],
 )
 def test_a_filter_the_deeper_path_cannot_read_is_never_answered_wrong(
@@ -164,7 +165,9 @@ def test_a_filter_the_deeper_path_cannot_read_is_never_answered_wrong(
     question: str,
     expected: list[int],
 ) -> None:
-    """The PR #115 review's questions: refused, or the hand-written rows.
+    """The PR #115 reviews' questions: refused, or the hand-written rows.
+    "top N orders by quantity per customer" ranks orders by their items'
+    total quantity (Carol's order 12 has none, so it counts as 0).
 
     "orders that have order items with total amount below the customer's
     average" is wrong on main (AVG of quantity); it gets no deeper match
@@ -183,6 +186,9 @@ def test_a_filter_the_deeper_path_cannot_read_is_never_answered_wrong(
         "first 2 orders per customer that contain order items",
         "latest 2 orders per customer placed in 2026",
         "orders that have order items with total amount below the customer's average",
+        "top 1 order by quantity per customer",
+        "top 2 orders by quantity per customer",
+        "last 2 complaints per order",
     ],
 )
 def test_a_question_the_deeper_path_cannot_fully_read_gets_no_deeper_match(
@@ -193,6 +199,22 @@ def test_a_question_the_deeper_path_cannot_fully_read_gets_no_deeper_match(
     values = extract_values(question, prepared.graph, hints)
     assert grouping_hints(question, hints), "it has a per-group hint"
     assert deeper_matches_of(prepared, question, top, hints, values) == []
+
+
+def test_last_2_complaints_per_order_is_refused_or_strictly_right(
+    prepared: PreparedSchema, joins_shop_schema: ConnectionSettings
+) -> None:
+    """A complaint with no order (1001) is in no order's group: strictly,
+    only complaint 1000 is an answer. Never 1000 and 1001."""
+    result = answer(prepared, "last 2 complaints per order")
+    if result.status == CANNOT_ANSWER:
+        assert result.chosen is None
+        return
+    index = result.chosen.version.candidate.output_columns.index("complaints.id")
+    query = result.chosen.query
+    with open_connection(joins_shop_schema) as connection:
+        rows = connection.exec_driver_sql(query.sql, query.parameters).fetchall()
+    assert sorted(row[index] for row in rows) == [1000]
 
 
 ORDERED = "customer+orders[orders_customer_id_fkey:semi:customer]/v0/r:customer"
