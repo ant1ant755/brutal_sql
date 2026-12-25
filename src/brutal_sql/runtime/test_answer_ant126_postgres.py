@@ -150,15 +150,22 @@ def test_a_far_negation_a_bare_year_or_a_negation_with_exists_is_refused(
 
 
 @pytest.mark.parametrize(
-    "question", ["latest order per customer", "first order per customer"]
+    ("question", "expected"),
+    [("latest order per customer", [11, 12]), ("first order per customer", [10, 12])],
 )
-def test_latest_and_first_order_per_customer_are_refused(
-    prepared: PreparedSchema, question: str
+def test_latest_and_first_order_per_customer_give_the_hand_written_rows(
+    prepared: PreparedSchema,
+    joins_shop_schema: ConnectionSettings,
+    question: str,
+    expected: list[int],
 ) -> None:
-    """Item 3: retrieval brings back no plain orders candidate with
-    ordered_at for these, so no per-customer version exists; the overall
-    latest (first) order must never be the answer."""
-    assert_refused(answer(prepared, question), question)
+    """Item 3: the plain orders candidate with ordered_at ranks below the
+    top-k; ANT-128 brings it in (pipeline_depth), so these are answered
+    one order per customer, never the overall latest (first) order.
+    Changed with the user's approval (2026-12-25): they used to be refused."""
+    result = answer(prepared, question)
+    assert result.status == ANSWERED, question
+    assert column_of(joins_shop_schema, result, "orders.id") == expected, question
 
 
 def test_the_app_graph_has_no_derived_count_nodes(prepared: PreparedSchema) -> None:

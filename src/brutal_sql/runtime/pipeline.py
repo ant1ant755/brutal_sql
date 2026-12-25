@@ -279,6 +279,12 @@ def _checked_input(
             isinstance(item, kind) for item in items
         ):
             raise OperatorError(f"{name} must be a sequence of {kind.__name__}")
+    return _checked_limits(limits)
+
+
+def _checked_limits(limits: object) -> PipelineLimits:
+    """Return limits, or PipelineLimits() for None; raise OperatorError for
+    anything else."""
     if limits is None:
         return PipelineLimits()
     if not isinstance(limits, PipelineLimits):

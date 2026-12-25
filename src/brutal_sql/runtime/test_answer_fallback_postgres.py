@@ -23,6 +23,7 @@ from brutal_sql.flow.size_estimate import MAX_CANDIDATES
 from brutal_sql.flow.test_fallback import Answering
 from brutal_sql.flow.test_golden_count_postgres import ANNOTATIONS_FILE
 from brutal_sql.scoring import MiniLMEncoder
+from brutal_sql.sql.test_join_builder_postgres import open_connection
 
 pytestmark = pytest.mark.postgres
 
@@ -64,7 +65,6 @@ def test_an_off_topic_question_is_below_the_threshold(
 @pytest.mark.parametrize(
     ("question", "start"),
     [
-        ("latest 2 orders per customer", 'the closest version leaves "per customer"'),
         ("7 orders", 'the closest version leaves the number "7" unused'),
         ("orders not after January 2026", "the question has a negation"),
         (
@@ -80,6 +80,21 @@ def test_a_refusal_above_the_threshold_names_its_real_cause(
     assert_refused_with_hints(result, question)
     assert result.best_score is not None and result.best_score >= 0.3
     assert result.reason.startswith(start), result.reason
+
+
+def test_latest_2_orders_per_customer_gives_the_hand_written_rows(
+    prepared: PreparedSchema, joins_shop_schema: ConnectionSettings
+) -> None:
+    """It used to be refused ("per customer" unused); ANT-128 brings the
+    top-N candidate in from below the top-k. Moved out of the refusal test
+    above with the user's approval (2026-12-25)."""
+    result = answer(prepared, "latest 2 orders per customer")
+    assert result.status == ANSWERED and result.hints == ()
+    query = result.chosen.query
+    index = result.chosen.version.candidate.output_columns.index("orders.id")
+    with open_connection(joins_shop_schema) as connection:
+        rows = connection.exec_driver_sql(query.sql, query.parameters).fetchall()
+    assert sorted(row[index] for row in rows) == [10, 11, 12]
 
 
 def test_a_fallback_answers_a_refused_question(prepared: PreparedSchema) -> None:
