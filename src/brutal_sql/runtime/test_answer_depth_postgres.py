@@ -201,6 +201,47 @@ def test_a_question_the_deeper_path_cannot_fully_read_gets_no_deeper_match(
     assert deeper_matches_of(prepared, question, top, hints, values) == []
 
 
+@pytest.mark.parametrize(
+    ("question", "n"),
+    [
+        ("latest 1 order total amount per customer", 1),
+        ("latest 2 orders amount per customer", 2),
+    ],
+)
+def test_an_asked_column_is_shown_or_the_question_is_refused(
+    prepared: PreparedSchema,
+    joins_shop_schema: ConnectionSettings,
+    question: str,
+    n: int,
+) -> None:
+    """Review round 3: never the right orders without the asked amount."""
+    result = answer(prepared, question)
+    if result.status == CANNOT_ANSWER:
+        assert result.chosen is None, question
+        return
+    columns = result.chosen.version.candidate.output_columns
+    assert "orders.total_amount" in columns, question
+    expected = by_hand(joins_shop_schema, PER_CUSTOMER.format(direction="DESC", n=n))
+    assert order_ids(joins_shop_schema, result) == expected, question
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "latest 2 orders per customer ordered",
+        "latest 2 total orders per customer",
+        "latest 2 orders per customer id",
+    ],
+)
+def test_phrasings_with_no_other_column_are_still_answered(
+    prepared: PreparedSchema, joins_shop_schema: ConnectionSettings, question: str
+) -> None:
+    result = answer(prepared, question)
+    assert result.status == ANSWERED, question
+    expected = by_hand(joins_shop_schema, PER_CUSTOMER.format(direction="DESC", n=2))
+    assert order_ids(joins_shop_schema, result) == expected, question
+
+
 def test_last_2_complaints_per_order_is_refused_or_strictly_right(
     prepared: PreparedSchema, joins_shop_schema: ConnectionSettings
 ) -> None:

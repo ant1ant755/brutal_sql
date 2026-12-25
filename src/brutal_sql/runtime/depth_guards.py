@@ -20,12 +20,21 @@ sentence, so the rule is the simplest strict one:
   ORDER BY column come from that table, and its PARTITION BY column is a
   NOT NULL foreign key from that table to the partition's table (a NULL
   key would make a group of rows that have no group).
+* asks_only_window_columns: every column the question names by the last
+  word of its name ("amount", "id", "quantity") is one the window reads:
+  its argument, ORDER BY or PARTITION BY column. "latest 2 orders amount
+  per customer" asks for total_amount, which a window over ordered_at
+  neither reads nor shows: refused.
 
 What this guarantees for a deeper version: it ranks the rows of the one
 table the question ranks, each row once, by a column of that table, in
-groups that are rows of the partition's table, and the question has no
-word or value the version does not read. Re-scoring still chooses among
-the top-k and the deeper versions.
+groups that are rows of the partition's table. The question holds no
+extracted value, no word outside the hint, graph-name and function
+words, no other table than those two, and no column named by its last
+word other than the window's own columns. A modifier word of a column
+name on its own ("total" in "latest 2 total orders") is not read as
+asking for that column. Re-scoring still chooses among the top-k and the
+deeper versions.
 
 Limit: the window call is read from the operator's SQL text with a
 regular expression that allows no nested call in its argument; an
@@ -137,6 +146,24 @@ def window_fits(sql: str, table: str, partition: str, graph: Graph) -> bool:
     )
 
 
+def asks_only_window_columns(question: str, sql: str, table: str, graph: Graph) -> bool:
+    """Return True if every column the question names by its head word (the
+    last word of its name: "amount" for total_amount, "id" for customer_id)
+    is a column the window call of sql reads: its argument, ORDER BY or
+    PARTITION BY column. "latest 2 orders amount per customer" names
+    total_amount, which a window over ordered_at never reads: False."""
+    call = WINDOW_CALL.search(sql)
+    if call is None:
+        return False
+    read = {
+        word
+        for _, column in QUOTED_COLUMN.findall(" ".join(call.groups()))
+        for word in _column_name_words(graph, table, unquote_name(column))
+    }
+    heads = _head_words(graph, table)
+    return all(word in read for word in words_of(question) if word in heads)
+
+
 def words_of(question: str) -> list[str]:
     """Return the lower-case words of the question, "'s" left out."""
     return WORD.findall(question.lower().replace("'s", ""))
@@ -159,6 +186,37 @@ def column_words(graph: Graph, table: str | None = None) -> frozenset[str]:
 def unquote_name(name: str) -> str:
     """Return a name read between double quotes, with "" made "."""
     return name.replace('""', '"')
+
+
+def _column_name_words(graph: Graph, table: str, column: str) -> set[str]:
+    """Return the words of a column's name and readable name, as written
+    and singular."""
+    names = [
+        name
+        for node in graph.nodes
+        if node.name == table
+        for attribute in node.attributes
+        if attribute.name == column
+        for name in (attribute.name, attribute.readable_name)
+    ]
+    words = {
+        word for name in names for word in WORD.findall(readable_name(name).lower())
+    }
+    return words | {singular(word) for word in words}
+
+
+def _head_words(graph: Graph, table: str) -> set[str]:
+    """Return the last word of each column name of table, as written and
+    singular: the word that names the column ("amount", "id", "at")."""
+    heads = {
+        WORD.findall(readable_name(name).lower())[-1]
+        for node in graph.nodes
+        if node.name == table
+        for attribute in node.attributes
+        for name in (attribute.name, attribute.readable_name)
+        if WORD.findall(readable_name(name).lower())
+    }
+    return heads | {singular(word) for word in heads}
 
 
 def _is_required_key(graph: Graph, table: str, column: str, target: str) -> bool:

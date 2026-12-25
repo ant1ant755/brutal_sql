@@ -5,6 +5,7 @@ import pytest
 from brutal_sql.candidates import Candidate
 from brutal_sql.runtime import extract_values, read_hints
 from brutal_sql.runtime.depth_guards import (
+    asks_only_window_columns,
     fits_single_table,
     is_plain_question,
     ranked_noun,
@@ -185,3 +186,41 @@ def test_another_tables_column_a_nullable_group_or_no_window_does_not_fit(
     """quantity is an order_items column; complaints.order_id is nullable;
     orders.id is no key to customer."""
     assert not window_fits(f"SELECT {sql} AS rn", table, partition, GRAPH)
+
+
+def latest_window_sql() -> str:
+    """Return the top-N SQL of "latest 2 orders per customer" on ORDERS."""
+    return TOP_N.apply(ORDERS, top_n_parameters()).sql_template
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        LATEST_2,
+        "latest 2 total orders per customer",
+        "latest 2 orders per customer id",
+        "latest 2 orders by ordered at per customer",
+    ],
+)
+def test_a_question_naming_only_the_windows_columns_is_read(question: str) -> None:
+    """ "total" alone names no column; "id" and "at" are words of the
+    window's customer_id and ordered_at."""
+    assert asks_only_window_columns(question, latest_window_sql(), "orders", GRAPH)
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "latest 1 order total amount per customer",
+        "latest 2 orders amount per customer",
+        "latest 2 orders total amount per customer",
+    ],
+)
+def test_a_column_the_window_never_reads_is_refused(question: str) -> None:
+    """total_amount is neither ranked nor shown by a window over ordered_at."""
+    sql = latest_window_sql()
+    assert not asks_only_window_columns(question, sql, "orders", GRAPH)
+
+
+def test_no_window_call_reads_no_column() -> None:
+    assert not asks_only_window_columns(LATEST_2, "SELECT 1", "orders", GRAPH)

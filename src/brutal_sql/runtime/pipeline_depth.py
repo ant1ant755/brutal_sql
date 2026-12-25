@@ -36,6 +36,7 @@ from itertools import islice
 from brutal_sql.candidates import Candidate
 from brutal_sql.graph import Graph
 from brutal_sql.runtime.depth_guards import (
+    asks_only_window_columns,
     fits_single_table,
     is_plain_question,
     single_table,
@@ -87,8 +88,9 @@ def deeper_matches(
     (grouping_hints) that no match of top accepts: the first per_operator
     matches of ranking not in top that read one table only, the table the
     question ranks (fits_single_table), that the operator accepts with one
-    of those hints, and whose window reads only that table and partitions
-    by a NOT NULL foreign key (window_fits). Each is listed once, in
+    of those hints, and whose window reads only that table, partitions by
+    a NOT NULL foreign key (window_fits) and reads every column the
+    question names (asks_only_window_columns). Each is listed once, in
     ranking order. Raises OperatorError if an
     argument has the wrong type or per_operator is not an int of at least 1.
     """
@@ -149,7 +151,8 @@ def _fits(
 ) -> bool:
     """Return True if, for one of hints, the candidate is the one table the
     question ranks (fits_single_table), the operator applies to it, and its
-    window stays in that table (window_fits)."""
+    window stays in that table and reads every column the question names
+    (window_fits, asks_only_window_columns)."""
     table = single_table(candidate.sql_template)
     for hint in hints:
         parameters = {"hint": hint, "question": search.question}
@@ -157,15 +160,23 @@ def _fits(
             table is not None
             and fits_single_table(search.question, hint, candidate, search.graph)
             and operator.applies_to(candidate, parameters)
-            and window_fits(
-                operator.apply(candidate, parameters).sql_template,
-                table,
-                str(hint.parameters["partition"]),
-                search.graph,
-            )
+            and _window_reads_the_question(search, operator, candidate, hint, table)
         ):
             return True
     return False
+
+
+def _window_reads_the_question(
+    search: _Search, operator: Operator, candidate: Candidate, hint: Hint, table: str
+) -> bool:
+    """Return True if the operator's window on candidate stays in table and
+    reads every column the question names."""
+    parameters = {"hint": hint, "question": search.question}
+    sql = operator.apply(candidate, parameters).sql_template
+    partition = str(hint.parameters["partition"])
+    return window_fits(sql, table, partition, search.graph) and (
+        asks_only_window_columns(search.question, sql, table, search.graph)
+    )
 
 
 def _accepts(

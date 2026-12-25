@@ -210,6 +210,8 @@ def test_a_window_hint_brings_in_the_single_table_it_ranks() -> None:
         "running total of total amount per customer",
         "last 2 complaints per order",
         "latest 2 orders per customer country",
+        "latest 1 order total amount per customer",
+        "latest 2 orders amount per customer",
     ],
 )
 def test_ranking_another_tables_column_or_a_nullable_group_never_goes_deeper(
@@ -217,7 +219,8 @@ def test_ranking_another_tables_column_or_a_nullable_group_never_goes_deeper(
 ) -> None:
     """Quantity is an order_items column; order_items has no key to customer;
     no table is ranked before "per customer"; complaints.order_id is
-    nullable; "country" is no orders column."""
+    nullable; "country" is no orders column; total_amount is a column the
+    window over ordered_at never reads."""
     candidates = (CUSTOMERS, ORDERS, ORDER_AMOUNTS, ITEMS, COMPLAINTS)
     assert deeper(question, 1, *candidates) == []
 
