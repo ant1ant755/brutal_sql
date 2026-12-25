@@ -111,15 +111,19 @@ def expand_candidates(
     *,
     graph: Graph,
     limits: PipelineLimits | None = None,
+    deeper: Sequence[Match] = (),
 ) -> list[Version]:
     """Return the versions of the matches the question's operators give.
 
     hints are read_hints(question), values extract_values(question, graph);
-    matches are the retrieved top-k, best first. limits defaults to
-    PipelineLimits() (2 operators, 200 versions). Raises OperatorError if
-    an argument has the wrong type; no message repeats the question.
+    matches are the retrieved top-k, best first. deeper are matches from
+    below the top-k (pipeline_depth.deeper_matches): they go through every
+    stage after the matches, but never into a UNION pair. limits defaults
+    to PipelineLimits() (2 operators, 200 versions), for all versions
+    together. Raises OperatorError if an argument has the wrong type; no
+    message repeats the question.
     """
-    limits = _checked_input(question, matches, hints, values, graph, limits)
+    limits = _checked_input(question, (matches, deeper), hints, values, graph, limits)
     registry = pipeline_registry(graph)
     plan = _Plan(
         question,
@@ -129,7 +133,8 @@ def expand_candidates(
         registry,
         StepRunner(registry, limits),
     )
-    found = (version for match in matches for version in _expand_match(plan, match))
+    expanded = [*matches, *deeper]
+    found = (version for match in expanded for version in _expand_match(plan, match))
     unions = _union_versions(plan, matches)
     return strongest_distinct([found, unions], limits.max_runtime_versions)
 
@@ -252,19 +257,21 @@ def _union_versions(plan: _Plan, matches: Sequence[Match]) -> list[Version]:
 
 def _checked_input(
     question: object,
-    matches: object,
+    match_lists: tuple[object, object],
     hints: object,
     values: object,
     graph: object,
     limits: object,
 ) -> PipelineLimits:
-    """Return the limits after checking the type of every argument."""
+    """Return the limits after checking the type of every argument;
+    match_lists is (matches, deeper)."""
     if not isinstance(question, str):
         raise OperatorError(f"question must be a string, got {type(question).__name__}")
     if not isinstance(graph, Graph):
         raise OperatorError(f"graph must be a Graph, got {type(graph).__name__}")
     for name, items, kind in (
-        ("matches", matches, Match),
+        ("matches", match_lists[0], Match),
+        ("deeper", match_lists[1], Match),
         ("hints", hints, Hint),
         ("values", values, Value),
     ):
@@ -272,6 +279,12 @@ def _checked_input(
             isinstance(item, kind) for item in items
         ):
             raise OperatorError(f"{name} must be a sequence of {kind.__name__}")
+    return _checked_limits(limits)
+
+
+def _checked_limits(limits: object) -> PipelineLimits:
+    """Return limits, or PipelineLimits() for None; raise OperatorError for
+    anything else."""
     if limits is None:
         return PipelineLimits()
     if not isinstance(limits, PipelineLimits):
