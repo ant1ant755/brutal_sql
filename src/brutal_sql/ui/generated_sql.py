@@ -31,6 +31,8 @@ ANSWER_ROW_LIMIT = 50
 """How many rows of a chosen answer are shown."""
 PREVIEW_ROW_LIMIT = 20
 """How many rows a preview ("Run best match", "Run query") shows."""
+PreviewRows = tuple[list[str], list[tuple]]
+"""A preview's rows as show_rows takes them: column names and rows."""
 
 
 def run_generated(schema: str, query: FilledQuery, row_limit: int) -> QueryRows | None:
@@ -48,7 +50,7 @@ def run_generated(schema: str, query: FilledQuery, row_limit: int) -> QueryRows 
         return None
 
 
-def preview_rows(schema: str, sql: str) -> tuple[list[str], list[tuple]] | None:
+def preview_rows(schema: str, sql: str) -> PreviewRows | None:
     """Return the first PREVIEW_ROW_LIMIT rows of a template with no values.
 
     The rows come as (column names, rows), as show_rows takes them; None

@@ -28,9 +28,7 @@ class RecordingRunner:
         self.result = result
         self.calls: list[tuple] = []
 
-    def __call__(
-        self, schema: str, query: FilledQuery, **options: object
-    ) -> QueryRows:
+    def __call__(self, schema: str, query: FilledQuery, **options: object) -> QueryRows:
         self.calls.append((schema, query, options))
         return self.result
 
