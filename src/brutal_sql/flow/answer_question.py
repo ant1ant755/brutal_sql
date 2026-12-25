@@ -37,7 +37,6 @@ from brutal_sql.runtime.answer import (
     covers_question,
     score_versions,
 )
-from brutal_sql.runtime.answer_tables import named_versions
 from brutal_sql.runtime.pipeline import expand_candidates
 from brutal_sql.runtime.pipeline_model import PipelineLimits
 from brutal_sql.runtime.value_model import Value
@@ -173,9 +172,8 @@ def answer_with_operators(
     question the operators or the encoder cannot handle.
     "under 7" is answered as "less than 7" (values.plain_question); an
     unclear negation ("not much over 7") makes it CANNOT_ANSWER (ANT-123),
-    as does a number the chosen version leaves unused (covers_values). A
-    version with a [NOT] EXISTS on a table the question does not name is
-    never chosen (answer_tables.named_versions).
+    as does a number the chosen version leaves unused (covers_values) and a
+    negated comparison met by an [NOT] EXISTS (covers_question).
     """
     _require_limits(limits)
     question, unclear = _plain_question(prepared, question)
@@ -184,7 +182,7 @@ def answer_with_operators(
     try:
         values = extract_values(question, prepared.graph, hints)
         scored = _scored_versions(prepared, question, hints, values, retrieved, limits)
-        chosen = choose_version(named_versions(scored, question))
+        chosen = choose_version(scored)
     except OPERATOR_ERRORS as error:
         raise ProcessingError(
             f"cannot apply the operators on schema {prepared.schema!r}: {error}"

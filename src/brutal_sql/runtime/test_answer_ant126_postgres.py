@@ -111,7 +111,6 @@ def test_customers_by_their_number_of_orders_are_right_or_refused(
         ("orders with total amount no fewer than 7", ">= 7"),
         ("orders with total amount more than 7", "> 7"),
         ("orders with total amount over 2024", "> 2024"),
-        ("orders whose total amount is not more than 7", "<= 7"),
         ("orders whose total amount is no more than 7", "<= 7"),
         ("orders where total amount is not more than 7", "<= 7"),
         ("orders whose total amount is not less than 7", ">= 7"),
@@ -141,9 +140,10 @@ def test_negated_comparisons_give_the_hand_written_rows(
         "orders that never had a total amount of at least 7",
         "orders not in January 2026",
         "orders over 2024",
+        "orders whose total amount is not more than 7",
     ],
 )
-def test_a_far_negation_or_a_bare_year_is_refused(
+def test_a_far_negation_a_bare_year_or_a_negation_with_exists_is_refused(
     prepared: PreparedSchema, question: str
 ) -> None:
     assert_refused(answer(prepared, question), question)

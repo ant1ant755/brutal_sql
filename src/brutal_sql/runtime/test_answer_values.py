@@ -3,6 +3,7 @@ answer it (covers_values, covers_question)."""
 
 import pytest
 
+from brutal_sql.candidates import Candidate
 from brutal_sql.runtime import extract_values, read_hints
 from brutal_sql.runtime.answer import (
     AnswerError,
@@ -10,12 +11,14 @@ from brutal_sql.runtime.answer import (
     choose_version,
     covers_question,
     covers_values,
+    negation_meets_exists,
 )
 from brutal_sql.runtime.hints import MatchedWords
 from brutal_sql.runtime.operators.test_where import shop_graph
 from brutal_sql.runtime.pipeline_model import Step, Version
 from brutal_sql.runtime.test_answer_coverage import with_steps
 from brutal_sql.runtime.test_pipeline import ORDERS, expand
+from brutal_sql.scoring.retrieve import Match
 
 SEVEN = "7 orders"
 OVER_7 = "orders with total amount more than 7"
@@ -92,3 +95,68 @@ def test_covers_question_of_no_chosen_version_is_false() -> None:
 def test_covers_question_refuses_what_is_not_a_chosen_version() -> None:
     with pytest.raises(AnswerError, match="ChosenVersion"):
         covers_question(with_steps(), [], [])  # type: ignore[arg-type]
+
+
+ORDERS_SQL = 'SELECT "orders"."id"\nFROM "shop"."orders" AS "orders"'
+
+
+def exists_version(sql_tail: str) -> Version:
+    """Return a version with no steps over an orders candidate ending in sql_tail."""
+    candidate = Candidate(
+        candidate_id="orders/v1/r:orders",
+        sentence="orders.",
+        sql_template=ORDERS_SQL + sql_tail,
+        slots=(),
+        tree_key="orders[]",
+        shape_id="",
+        output_columns=("orders.id",),
+    )
+    return Version(candidate, (Match(candidate, 0.5, 1),), ())
+
+
+SEMI = exists_version(
+    '\nWHERE EXISTS (SELECT 1 FROM "shop"."order_items" AS "order_items" '
+    'WHERE "order_items"."order_id" = "orders"."id")'
+)
+ANTI = exists_version(
+    '\nWHERE NOT EXISTS (SELECT 1 FROM "shop"."complaints" AS "complaints" '
+    'WHERE "complaints"."order_id" = "orders"."id")'
+)
+PLAIN = exists_version("")
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "orders whose total amount is not more than 7",
+        "orders with total amount no less than 7",
+        "orders with no complaints and total amount no more than 7",
+    ],
+)
+def test_a_negated_comparison_meeting_exists_is_refused(question: str) -> None:
+    hints = read_hints(question)
+    assert negation_meets_exists(SEMI, hints)
+    assert negation_meets_exists(ANTI, hints)
+    assert not covers_question(chosen(SEMI), hints, [])
+
+
+@pytest.mark.parametrize(
+    ("version", "question"),
+    [
+        (PLAIN, "orders whose total amount is not more than 7"),
+        (SEMI, "orders with total amount at most 7"),
+        (ANTI, "orders with no complaints and total amount more than 7"),
+        (SEMI, "orders with order items"),
+    ],
+)
+def test_no_negated_comparison_or_no_exists_is_not_refused(
+    version: Version, question: str
+) -> None:
+    assert not negation_meets_exists(version, read_hints(question))
+
+
+def test_negation_meets_exists_refuses_bad_input() -> None:
+    with pytest.raises(AnswerError, match="Version"):
+        negation_meets_exists(None, [])  # type: ignore[arg-type]
+    with pytest.raises(AnswerError, match="hints"):
+        negation_meets_exists(PLAIN, ["no more than"])  # type: ignore[list-item]

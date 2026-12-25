@@ -31,6 +31,11 @@ from brutal_sql.scoring import (
 )
 from brutal_sql.sql import FilledQuery
 
+NEGATED_COMPARISON_RULES = ("no_more_than", "no_less_than")
+"""The hint rules of a negated comparison: "no more than", "not less than"."""
+EXISTS = "EXISTS ("
+"""How a semi- or anti-join filter starts in a candidate's SQL."""
+
 
 class AnswerError(ValueError):
     """Raised for input that cannot be re-scored or chosen from.
@@ -154,10 +159,11 @@ def covers_values(version: Version, values: Sequence[Value]) -> bool:
 def covers_question(
     chosen: ChosenVersion | None, hints: Sequence[Hint], values: Sequence[Value]
 ) -> bool:
-    """True when there is a chosen version and it covers both the hints
-    (covers_hints) and the numbers (covers_values) of the question.
+    """True when there is a chosen version, it covers both the hints
+    (covers_hints) and the numbers (covers_values) of the question, and no
+    negated comparison meets an [NOT] EXISTS (negation_meets_exists).
 
-    None gives False. Raises AnswerError as those two do, and if chosen is
+    None gives False. Raises AnswerError as those do, and if chosen is
     neither None nor a ChosenVersion.
     """
     if chosen is None:
@@ -165,7 +171,33 @@ def covers_question(
     if not isinstance(chosen, ChosenVersion):
         raise AnswerError("covers_question needs a ChosenVersion or None")
     version = chosen.version
+    if negation_meets_exists(version, hints):
+        return False
     return covers_hints(version, hints) and covers_values(version, values)
+
+
+def negation_meets_exists(version: Version, hints: Sequence[Hint]) -> bool:
+    """True when the question asks a negated comparison ("not more than 7",
+    the no_more_than / no_less_than hint rules) and the version's SQL also
+    filters with an [NOT] EXISTS (ANT-126).
+
+    Re-scoring can read "orders whose total amount is not more than 7" as
+    "orders who contains order items, with total amount at most 7"; such a
+    version is refused, never answered. Raises AnswerError if version is
+    not a Version or hints is not a sequence of Hints.
+    """
+    if not isinstance(version, Version):
+        raise AnswerError("negation_meets_exists needs a Version")
+    if not isinstance(hints, Sequence) or not all(
+        isinstance(hint, Hint) for hint in hints
+    ):
+        raise AnswerError("hints must be a sequence of Hint")
+    negated = any(
+        name in NEGATED_COMPARISON_RULES
+        for hint in hints
+        for name in hint.rule.split("+")
+    )
+    return negated and EXISTS in version.candidate.sql_template
 
 
 def _overlap(first: MatchedWords, second: MatchedWords) -> bool:
