@@ -34,11 +34,12 @@ from brutal_sql.runtime.answer import (
     ChosenVersion,
     ScoredVersion,
     choose_version,
-    covers_hints,
+    covers_question,
     score_versions,
 )
 from brutal_sql.runtime.pipeline import expand_candidates
 from brutal_sql.runtime.pipeline_model import PipelineLimits
+from brutal_sql.runtime.value_model import Value
 from brutal_sql.runtime.values import plain_question
 from brutal_sql.scoring import (
     DEFAULT_MIN_SCORE,
@@ -164,26 +165,29 @@ def answer_with_operators(
     phrase that asked for an operator unused (covers_hints: every span of
     every hint must be used by one of its steps): its SQL would answer
     another question, so it is never "answered". A CANNOT_ANSWER Answer
-    has no chosen version, so no SQL to
-    run; its scored versions are kept as hints (ANT-107). limits defaults
+    has no chosen version, so no SQL to run; its scored versions are kept
+    as hints (ANT-107). limits defaults
     to PipelineLimits(). Raises ProcessingError (with the cause chained) for
     every input answer refuses, a limits that is not PipelineLimits, and a
     question the operators or the encoder cannot handle.
     "under 7" is answered as "less than 7" (values.plain_question); an
-    unclear negation ("not much over 7") makes it CANNOT_ANSWER (ANT-123).
+    unclear negation ("not much over 7") makes it CANNOT_ANSWER (ANT-123),
+    as does a number the chosen version leaves unused (covers_values) and a
+    negated comparison met by an [NOT] EXISTS (covers_question).
     """
     _require_limits(limits)
     question, unclear = _plain_question(prepared, question)
     retrieved = answer(prepared, question, k, min_score=min_score)
     hints = read_hints(question)
     try:
-        scored = _scored_versions(prepared, question, hints, retrieved, limits)
+        values = extract_values(question, prepared.graph, hints)
+        scored = _scored_versions(prepared, question, hints, values, retrieved, limits)
         chosen = choose_version(scored)
     except OPERATOR_ERRORS as error:
         raise ProcessingError(
             f"cannot apply the operators on schema {prepared.schema!r}: {error}"
         ) from error
-    covered = _covers(chosen, hints) and not unclear
+    covered = covers_question(chosen, hints, values) and not unclear
     status = retrieved.status if covered else CANNOT_ANSWER
     chosen = chosen if status == ANSWERED else None
     _log_choice(prepared.schema, chosen, len(scored), status)
@@ -197,20 +201,16 @@ def _plain_question(prepared: object, question: object) -> tuple[object, bool]:
     return plain_question(question, prepared.graph)
 
 
-def _covers(chosen: ChosenVersion | None, hints: list[Hint]) -> bool:
-    """True when there is a chosen version and it used every asked phrase."""
-    return chosen is not None and covers_hints(chosen.version, hints)
-
-
 def _scored_versions(
     prepared: PreparedSchema,
     question: str,
     hints: list[Hint],
+    values: list[Value],
     retrieved: Answer,
     limits: PipelineLimits | None,
 ) -> list[ScoredVersion]:
-    """Expand the retrieved matches into versions; score each against question."""
-    values = extract_values(question, prepared.graph, hints)
+    """Expand the retrieved matches into versions, from the question's hints
+    and values; score each against question."""
     versions = expand_candidates(
         question,
         retrieved.matches,

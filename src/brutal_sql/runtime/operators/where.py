@@ -19,7 +19,14 @@ a filter would change it (every share would become 1).
 
 A value-slot candidate whose value is still a blank gets the value bound to
 its own slot instead (where_binding.py). A value with an unclear negation
-("not much over 7", value_comparisons.has_unclear_negation) filters nothing.
+("not much over 7", "not after March 2024",
+value_negations.is_unclear_comparison) filters nothing.
+
+A chosen column is still not filtered when where_guards.may_filter says
+no (ANT-126): an aggregate of a candidate with no GROUP BY ("7 orders"
+is never HAVING COUNT(*) = 7 over the whole table), a grouped COUNT whose
+group the question does not name, or a year after a bare word on a column
+the question does not name ("orders over 2024").
 
 The values to bind travel with the rewrite (Rewrite.bound_values), so
 apply_with_values returns the new candidate and its values together:
@@ -48,8 +55,9 @@ from brutal_sql.runtime.operators.sql_clauses import (
 from brutal_sql.runtime.operators.where_binding import bind_open_slot, has_open_slot
 from brutal_sql.runtime.operators.where_columns import choose_column
 from brutal_sql.runtime.operators.where_filter import build_filter, next_slot_number
-from brutal_sql.runtime.value_comparisons import has_unclear_negation
+from brutal_sql.runtime.operators.where_guards import may_filter
 from brutal_sql.runtime.value_model import Value
+from brutal_sql.runtime.value_negations import is_unclear_comparison
 
 
 class WhereOperator(Operator):
@@ -94,13 +102,13 @@ class WhereOperator(Operator):
         value, question = read_parameters(parameters)
         if value is None or selects_a_window(candidate.sql_template):
             return None
-        if question is not None and has_unclear_negation(question, value):
+        if question is not None and is_unclear_comparison(question, value, self._graph):
             return None
         if has_open_slot(candidate):
             return bind_open_slot(candidate, value, question, self._graph)
         items = filterable_items(self._graph, candidate)
         item = choose_column(items, value, question, self._graph)
-        if item is None:
+        if item is None or not may_filter(candidate, item, items, value, question):
             return None
         return build_filter(item, value, next_slot_number(candidate)).rewrite(candidate)
 

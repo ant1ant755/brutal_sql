@@ -31,6 +31,11 @@ value is left unpaired
 and has_unclear_negation says so, so WHERE does not apply and the question
 is refused, never bound "=" or the opposite comparison.
 
+A negation further back that governs a value's comparison is unclear too
+(value_negations.is_unclear_comparison, ANT-126). A year after a bare
+word ("over 2024", is_bare_year) is refused by WHERE unless the question
+names the column it filters.
+
 plain_comparisons rewrites the paired words as the hint words they mean
 ("under 7" -> "less than 7", "not over 7" -> "at most 7"), so a question is
 scored exactly as its "less than" form is.
@@ -59,6 +64,8 @@ NEGATION = r"(?<!\w)(?:not|never|no|\w+n['\u2019]t)"
 NEGATION_RIGHT_BEFORE = re.compile(NEGATION + r"\s+$", re.IGNORECASE)
 NEGATION_NEARBY = re.compile(NEGATION + r"(?:\s+[\w'-]+){1,2}\s+$", re.IGNORECASE)
 """A negation one or two words before a bare word: unclear, so refused."""
+YEARS = range(1900, 2100)
+"""The numbers a year may be, as value_dates reads them."""
 PLAIN_WORDS = {">": "more than", "<": "less than", ">=": "at least", "<=": "at most"}
 
 
@@ -135,11 +142,24 @@ def has_unclear_negation(question: str, value: Value) -> bool:
     )
 
 
+def is_bare_year(value: Value) -> bool:
+    """Return True if value is a whole number from 1900 to 2099 paired by a
+    bare word only ("over 2024"): it may be a year, not an amount."""
+    words = value.comparison_words
+    if value.kind is not ValueKind.NUMBER or words is None:
+        return False
+    if not isinstance(value.value, int) or value.value not in YEARS:
+        return False
+    return _is_bare(words.text)
+
+
 def plain_comparisons(question: str, values: Sequence[Value]) -> str:
     """Return question with each paired bare word written as its hint words.
 
     "orders with total amount under 7" gives "orders with total amount less
-    than 7"; words a WHERE hint paired, and values with no comparison, stay.
+    than 7"; words a WHERE hint paired, values with no comparison, and a
+    year after a bare word ("over 2024", is_bare_year: WHERE checks it on
+    the bare word) stay.
     """
     spans = sorted(
         (
@@ -148,6 +168,7 @@ def plain_comparisons(question: str, values: Sequence[Value]) -> str:
             if value.comparison_words is not None
             and value.comparison in PLAIN_WORDS
             and _is_bare(value.comparison_words.text)
+            and not is_bare_year(value)
         ),
         key=lambda span: span[0].start,
     )

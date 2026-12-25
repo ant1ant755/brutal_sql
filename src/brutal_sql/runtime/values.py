@@ -23,13 +23,13 @@ from brutal_sql.graph import Graph
 from brutal_sql.runtime.hints import Hint, read_hints
 from brutal_sql.runtime.operator import OperatorError
 from brutal_sql.runtime.value_comparisons import (
-    has_unclear_negation,
     pair_comparisons,
     plain_comparisons,
 )
 from brutal_sql.runtime.value_dates import find_dates
 from brutal_sql.runtime.value_enums import find_enum_values
 from brutal_sql.runtime.value_model import Value, overlaps
+from brutal_sql.runtime.value_negations import is_unclear_comparison
 from brutal_sql.runtime.value_numbers import find_numbers
 
 
@@ -56,14 +56,16 @@ def extract_values(
 
 def plain_question(question: str, graph: Graph) -> tuple[str, bool]:
     """Return question with "over" / "under" before a number written as the
-    hint words they mean, and whether one has an unclear negation.
+    hint words they mean, and whether one has an unclear negation
+    (value_negations.is_unclear_comparison).
 
     "orders with total amount under 7" gives ("orders with total amount
-    less than 7", False); "total amount not much over 7" gives it unchanged
-    and True. Raises OperatorError as extract_values does.
+    less than 7", False); "total amount not much over 7" and "not after
+    March 2024" give it unchanged and True. Raises OperatorError as
+    extract_values does.
     """
     values = extract_values(question, graph)
-    unclear = any(has_unclear_negation(question, value) for value in values)
+    unclear = any(is_unclear_comparison(question, value, graph) for value in values)
     return plain_comparisons(question, values), unclear
 
 
