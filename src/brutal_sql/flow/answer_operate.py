@@ -3,15 +3,20 @@ module stays short.
 
 choose_fitting puts every scored version whose [NOT] EXISTS contradicts the
 question's negation last (answer_exists, ANT-127), chooses the first one
-and says how its EXISTS fits the question. log_choice logs the choice (no
-question or value) and require_limits checks the pipeline limits.
+and says how its EXISTS fits the question. embedded_text is the text
+retrieval embeds and asked_parts what the question asks besides its
+hints (count_wording, answer_totals, answer_counted: ANT-134). log_choice
+logs the choice (no question or value) and require_limits checks the
+pipeline limits.
 """
 
 import logging
 
 from brutal_sql.errors import ProcessingError
 from brutal_sql.flow.prepared_schema import PreparedSchema
+from brutal_sql.runtime import Hint, read_hints
 from brutal_sql.runtime.answer import ChosenVersion, ScoredVersion, choose_version
+from brutal_sql.runtime.answer_counted import groups_other_rows
 from brutal_sql.runtime.answer_exists import (
     CONTRADICTS,
     FITS,
@@ -20,6 +25,8 @@ from brutal_sql.runtime.answer_exists import (
     negated_tables,
     order_by_exists,
 )
+from brutal_sql.runtime.answer_totals import asked_totals
+from brutal_sql.runtime.count_wording import count_wording, counted_subject
 from brutal_sql.runtime.operators.sql_clauses import has_group_by
 from brutal_sql.runtime.pipeline_model import PipelineLimits
 
@@ -57,6 +64,34 @@ def is_safe_promotion(chosen: ChosenVersion, exists: str) -> bool:
     candidate = chosen.version.candidate
     ungrouped = candidate.is_aggregation and not has_group_by(candidate.sql_template)
     return exists == NAMED and not ungrouped
+
+
+def embedded_text(prepared: object, question: object) -> object:
+    """Return the text retrieval embeds: count_wording of the question
+    ("the most orders" as "the highest number of orders", ANT-134), or
+    input answer_with_operators refuses, as it is."""
+    if not isinstance(prepared, PreparedSchema) or not isinstance(question, str):
+        return question
+    return count_wording(question, read_hints(question), prepared.graph)
+
+
+def asked_parts(
+    prepared: PreparedSchema,
+    question: str,
+    hints: list[Hint],
+    chosen: ChosenVersion | None,
+) -> dict[str, object]:
+    """Return the RefusalFacts fields of ANT-134: the question's "total
+    <column>" phrases (answer_totals.asked_totals), and the subject of a
+    counted question when the chosen version groups by other rows
+    (answer_counted.groups_other_rows), else None."""
+    graph = prepared.graph
+    subject = counted_subject(question, hints, graph)
+    other = chosen is not None and groups_other_rows(chosen.version, subject, graph)
+    return {
+        "totals": asked_totals(question, graph),
+        "other_groups": subject if other else None,
+    }
 
 
 def log_choice(
