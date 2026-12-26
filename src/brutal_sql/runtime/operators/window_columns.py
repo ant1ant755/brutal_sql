@@ -77,6 +77,7 @@ class WindowRequest:
     partition: str | None
     question: str
     value: Value | None = None
+    day_gap: Value | None = None
 
 
 @dataclass(frozen=True)
