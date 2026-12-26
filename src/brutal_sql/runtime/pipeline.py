@@ -61,7 +61,7 @@ from brutal_sql.runtime.pipeline_steps import (
     parameters_for,
     pipeline_registry,
     where_reading,
-    window_stage_readings,
+    window_stage_readings_of,
 )
 from brutal_sql.runtime.registry import OperatorRegistry
 from brutal_sql.runtime.value_model import Value
@@ -215,12 +215,8 @@ def _hint_stage(operator: str) -> "Stage":
 
 def _window_stage(plan: _Plan, version: Version) -> list[Version]:
     """Branch the version by each window hint, without and with each number."""
-    numbers = window_values(plan.values)
-    readings = [
-        reading
-        for hint in plan.hints_for(WINDOW)
-        for reading in window_stage_readings(hint, plan.question, numbers)
-    ]
+    hints, numbers = plan.hints_for(WINDOW), window_values(plan.values)
+    readings = window_stage_readings_of(plan.registry, hints, plan.question, numbers)
     return plan.runner.branch(version, readings)
 
 

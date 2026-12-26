@@ -18,7 +18,8 @@
        phrase "with running total of total amount per customer"
 
 The parameters are "hint", a window Hint (read_hints, or
-possessive_window_hint), "question", the text it came from, and optionally
+possessive_window_hint, or subject_window_hint of window_subject.py, ANT-133),
+"question", the text it came from, and optionally
 "value", a Value of extract_values that filters a running total or a
 change in the outer query ("running total of total amount per customer is
 more than 10"): the value is bound to a new value slot, never written into
@@ -71,12 +72,14 @@ from brutal_sql.runtime.operators.window_day_gap import (
     day_gap_slot,
 )
 from brutal_sql.runtime.operators.window_filter import is_day_count, is_window_filter
+from brutal_sql.runtime.operators.window_previous_word import names_what_follows
 from brutal_sql.runtime.operators.window_sql import (
     KINDS,
     RUNNING_TOTAL,
     window_slot,
     wrap_window,
 )
+from brutal_sql.runtime.operators.window_subject import subject_fits
 from brutal_sql.runtime.operators.window_words import WINDOW, table_names
 from brutal_sql.runtime.value_model import Value
 
@@ -126,6 +129,12 @@ class WindowOperator(Operator):
         slot = _value_slot(candidate, choice, value)
         return _rewrite(candidate, choice, (slot, value), window_phrase(choice, value))
 
+    def names_what_follows(self, hint: Hint, question: str) -> bool:
+        """Return False if hint's "previous" is followed by a word that names
+        nothing in the graph ("previous holiday"), as
+        window_previous_word.py says; the pipeline then skips the hint."""
+        return names_what_follows(self._graph, hint, question)
+
     def choose(
         self, candidate: Candidate, parameters: OperatorParameters
     ) -> WindowChoice | None:
@@ -135,6 +144,10 @@ class WindowOperator(Operator):
         if request is None:
             return None
         choice = choose_window(self._graph, candidate, request)
+        if choice is not None and not subject_fits(
+            self._graph, candidate, request, choice
+        ):
+            return None
         if choice is not None and request.day_gap is not None:
             return choice if day_gap_fits(self._graph, request, choice) else None
         if choice is None or _filter_value(choice, request) is None:

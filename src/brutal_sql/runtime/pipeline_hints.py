@@ -5,6 +5,8 @@ adds the hints the word rules cannot give but the operators read
 (the hand-offs of ANT-99 to ANT-104):
 
 * possessive_window_hint: "the customer's previous order" (window);
+* subject_window_hint: "customers who ordered ... after their previous
+  order" (window, ANT-133);
 * possessive_group_hint: "above the customer's average" (compare_group);
 * column_hint of each WHERE hint: "salary greater than managers salary"
   (compare_group form 2);
@@ -29,6 +31,7 @@ from brutal_sql.runtime.operators.group_value import column_hint, possessive_gro
 from brutal_sql.runtime.operators.overall_value import extreme_hint
 from brutal_sql.runtime.operators.ratio_sql import percent_hint
 from brutal_sql.runtime.operators.window_filter import is_day_count
+from brutal_sql.runtime.operators.window_subject import subject_window_hint
 from brutal_sql.runtime.operators.window_words import possessive_window_hint
 from brutal_sql.runtime.value_model import Value, ValueKind
 
@@ -56,6 +59,7 @@ def derived_hints(question: str, hints: Sequence[Hint]) -> list[Hint]:
     """Return the hints the operators' own helpers read from the question."""
     derived = [
         possessive_window_hint(question),
+        subject_window_hint(question),
         possessive_group_hint(question),
         percent_hint(question),
         *(column_hint(hint) for hint in hints),

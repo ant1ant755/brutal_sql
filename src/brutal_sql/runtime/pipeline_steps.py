@@ -110,6 +110,30 @@ def window_stage_readings(
     return window_readings(hint, question, outside) + gaps
 
 
+def window_stage_readings_of(
+    registry: OperatorRegistry,
+    hints: Sequence[Hint],
+    question: str,
+    values: Sequence[Value],
+) -> list[Reading]:
+    """Return window_stage_readings of each hint whose "previous" is not
+    followed by a word that names nothing ("previous holiday", ANT-133):
+    such a hint gets no reading, so no version covers it.
+
+    Raises OperatorError if the registry's window operator is not a
+    WindowOperator.
+    """
+    operator = registry.get(WINDOW)
+    if not isinstance(operator, WindowOperator):
+        raise OperatorError("the 'window' operator must be a WindowOperator")
+    return [
+        reading
+        for hint in hints
+        if operator.names_what_follows(hint, question)
+        for reading in window_stage_readings(hint, question, values)
+    ]
+
+
 def _day_gap_reading(hint: Hint, question: str, form: DayGapForm) -> Reading:
     """Return the "day_gap" reading of form: its words and the hint's."""
     parameters = {"hint": hint, "question": question, DAY_GAP: form.value}
