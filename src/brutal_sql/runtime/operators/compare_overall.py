@@ -139,12 +139,12 @@ class CompareOverallOperator(Operator):
         if candidate.is_aggregation:
             item = choose_grouped_item(self._graph, candidate, request)
         else:
-            item = self.choose_plain_measure(candidate, request)
+            item = self._choose_plain_measure(candidate, request)
         if item is None:
             return None
         return CompareOverall(item, request.comparison, request.function)
 
-    def choose_plain_measure(
+    def _choose_plain_measure(
         self, candidate: Candidate, request: CompareRequest
     ) -> OutputItem | None:
         """Return the plain measure of a non-aggregation candidate to compare.

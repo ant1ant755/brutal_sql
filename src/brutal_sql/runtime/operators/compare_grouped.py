@@ -116,7 +116,12 @@ def requested_aggregate(
     items = output_items(graph, candidate)
     if request.column is not None:
         return next(
-            (i for i in items if i.is_aggregate and i.name == request.column), None
+            (
+                item
+                for item in items
+                if item.is_aggregate and item.name == request.column
+            ),
+            None,
         )
     return named_aggregate(graph, items, request.hint.words, request.question)
 
@@ -133,6 +138,7 @@ def extreme_condition(sql: str, item: OutputItem, function: str) -> str:
         raise OperatorError("item must be a COUNT or AGG output column")
     if not is_plain_select(sql):
         raise OperatorError("only a plain SELECT can be compared with its extreme")
+    # Write the allowlist's own constant, never the caller's string object.
     written = EXTREME_FUNCTIONS[EXTREME_FUNCTIONS.index(function)]
     alias = quote_identifier(EXTREME_ALIAS)
     inner = " ".join(sql.split("\n"))
