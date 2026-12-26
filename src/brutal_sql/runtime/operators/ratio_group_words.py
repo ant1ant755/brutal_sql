@@ -12,7 +12,9 @@ A group column is named by its own names (ratio_words.group_names), by
 "<table> <column>" ("customer name", "product title") and, for the only
 date column of its table, by "<table> date" ("order date"). A bare column
 name that two or more non-key columns of the graph share ("name") is
-ambiguous and does not count. Nothing is guessed: no bare "date".
+ambiguous and does not count; the copy a mirror node (managers) keeps of
+its physical table's column (employee.name) is no second column (ANT-132).
+Nothing is guessed: no bare "date".
 """
 
 import re
@@ -68,20 +70,32 @@ def group_clause(
     ",", ";", ":", "?", "!" or "." or the end: "by country of the customer"
     in "share of total amount by country of the customer".
     """
-    names = group_phrase_names(graph, group)
-    starts = [
-        match.start()
+    phrase = group_phrase(graph, question, group)
+    if phrase is None:
+        return None
+    start = phrase.start()
+    clause_end = CLAUSE_END.search(question, start)
+    return start, len(question) if clause_end is None else clause_end.start()
+
+
+def group_phrase(
+    graph: Graph, question: str, group: OutputItem, with_copies: bool = False
+) -> re.Match | None:
+    """Return the last phrase of question grouping by exactly the group
+    column ("by order date"), or None; group_clause starts at it.
+    with_copies counts mirror copies as columns (see is_shared)."""
+    names = group_phrase_names(graph, group, with_copies)
+    phrases = [
+        match
         for name in {*names, *(plural(name) for name in names)}
         for match in re.finditer(
             GROUPED_BY.format(name=name_regex(name)), question, re.IGNORECASE
         )
         if ends_phrase(question, match.end())
     ]
-    if not starts:
+    if not phrases:
         return None
-    start = max(starts)
-    clause_end = CLAUSE_END.search(question, start)
-    return start, len(question) if clause_end is None else clause_end.start()
+    return max(phrases, key=lambda match: (match.start(), match.end()))
 
 
 def outside_clause(question: str, clause: tuple[int, int]) -> str:
@@ -90,14 +104,19 @@ def outside_clause(question: str, clause: tuple[int, int]) -> str:
     return f"{question[:start]} , {question[end:]}"
 
 
-def group_phrase_names(graph: Graph, group: OutputItem) -> tuple[str, ...]:
+def group_phrase_names(
+    graph: Graph, group: OutputItem, with_copies: bool = False
+) -> tuple[str, ...]:
     """Return every name a question may use for the group column.
 
     Its own names, less any bare column name another non-key column of the
-    graph shares, plus its qualified names.
+    graph shares (with_copies: or a mirror copy of one), plus its qualified
+    names.
     """
     own = [
-        name for name in group_names(graph, group) if not is_shared(graph, name, group)
+        name
+        for name in group_names(graph, group)
+        if not is_shared(graph, name, group, with_copies)
     ]
     return tuple(dict.fromkeys([*own, *qualified_group_names(graph, group)]))
 
@@ -128,19 +147,32 @@ def ends_phrase(question: str, end: int) -> bool:
     return word.lower() in PHRASE_ENDS
 
 
-def is_shared(graph: Graph, name: str, group: OutputItem) -> bool:
+def is_shared(
+    graph: Graph, name: str, group: OutputItem, with_copies: bool = False
+) -> bool:
     """Return True if name is a bare column name of the non-key group column
-    and two or more non-key columns of graph go by it."""
+    and two or more non-key columns of graph go by it. A mirror's copy of a
+    column counts only with with_copies (how main counted before ANT-132)."""
     if group.role is ColumnRole.KEY or name.lower() in table_names(group.column.table):
         return False
     owners = [
         attribute
         for node in graph.nodes
+        if with_copies or counts_as_owner(node, group)
         for attribute in node.attributes
         if attribute.role is not ColumnRole.KEY
         and name.lower() in attribute_names(attribute.name, attribute.readable_name)
     ]
     return len(owners) > 1
+
+
+def counts_as_owner(node: EntityNode, group: OutputItem) -> bool:
+    """Return False for a mirror node (managers) that is not the group's own
+    table: its columns copy its physical table's (employee), which graph
+    always holds, so they are no second columns (ANT-132). A group on the
+    mirror still counts the physical table: "by name" on managers.name stays
+    ambiguous."""
+    return node.mirror_of is None or node.name == group.column.table
 
 
 def attribute_names(name: str, readable: str) -> set[str]:

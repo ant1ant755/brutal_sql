@@ -48,6 +48,7 @@ from brutal_sql.runtime.operator import (
     require_operator_input,
 )
 from brutal_sql.runtime.operators.compare_columns import FILTER_CLAUSES
+from brutal_sql.runtime.operators.ratio_day import group_by_day
 from brutal_sql.runtime.operators.ratio_forms import (
     PartOfWhole,
     ShareOfTotal,
@@ -121,10 +122,11 @@ class RatioOperator(Operator):
         item = f"{ratio_item(ratio)} AS {quote_identifier(alias)}"
         columns = list(candidate.output_columns)
         columns[ratio.form.index] = alias
+        sql = replace_select_item(candidate.sql_template, ratio.form.index, item)
+        if isinstance(ratio.form, ShareOfTotal) and ratio.form.by_day:
+            sql = group_by_day(sql, ratio.form.group)
         return Rewrite(
-            sql_template=replace_select_item(
-                candidate.sql_template, ratio.form.index, item
-            ),
+            sql_template=sql,
             slots=candidate.slots,
             value_slots=candidate.value_slots,
             phrase=ratio_phrase(ratio),
