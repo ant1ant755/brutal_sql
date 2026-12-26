@@ -17,6 +17,7 @@ from brutal_sql.runtime.operators.test_window import (
     plain,
     shop_graph,
 )
+from brutal_sql.runtime.operators.top_n_per_group import groups_are_sound
 
 GRAPH = shop_graph()
 OPERATOR = TopNPerGroupOperator(GRAPH)
@@ -135,3 +136,38 @@ def test_without_their_own_date_inner_joined_complaints_never_rank(
         JOIN_ORDERS.format("complaints"),
     )
     assert not OPERATOR.applies_to(no_own_date, parameters(question))
+
+
+ITEMS_BY_ORDER_DATE = plain(
+    ("order_items.id", "order_items.quantity", "orders.id", "orders.customer_id")
+    + ("orders.ordered_at",),
+    FROM["order_items"],
+    JOIN_ORDERS.format("order_items"),
+)
+"""order items with their order's date: ranked per customer, ties broken by
+both selected keys."""
+
+
+def test_items_per_customer_still_rank_by_their_orders_date() -> None:
+    ranked = OPERATOR.apply(
+        ITEMS_BY_ORDER_DATE, parameters("latest 2 order items per customer")
+    ).sql_template
+    assert (
+        'ORDER BY "orders"."ordered_at" DESC NULLS LAST, "order_items"."id" ASC, '
+        '"orders"."id" ASC)'
+    ) in ranked
+
+
+def test_groups_are_sound_reads_every_group_rule() -> None:
+    customer, ordered = item(ORDERS, "orders.customer_id"), item(
+        ORDERS, "orders.ordered_at"
+    )
+    assert groups_are_sound(GRAPH, ORDERS, customer, ordered)
+    nullable = item(COMPLAINTS, "complaints.order_id")
+    created = item(COMPLAINTS, "complaints.created_at")
+    assert not groups_are_sound(GRAPH, COMPLAINTS, nullable, created)
+    joined = item(COMPLAINT_ORDERS, "complaints.order_id")
+    order_date = item(COMPLAINT_ORDERS, "orders.ordered_at")
+    assert not groups_are_sound(GRAPH, COMPLAINT_ORDERS, joined, order_date)
+    one_row = item(ORDERS, "orders.id")
+    assert not groups_are_sound(GRAPH, ORDERS, one_row, ordered)
