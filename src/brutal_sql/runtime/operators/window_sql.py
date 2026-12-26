@@ -17,7 +17,7 @@ The three window values:
 
 * previous on a date: the days since the previous row's date, a number
   (EXTRACT(EPOCH ...) works on date, timestamp and timestamptz); it is
-  never filtered (the day-gap filter is ANT-122);
+  filtered only through window_day_gap.day_gap_slot (ANT-122);
 * previous on a measure: the measure minus the previous row's measure;
 * running total: SUM of the measure up to and including the row, with an
   explicit ROWS frame.
@@ -57,7 +57,8 @@ TOTAL_COLUMN = "running_total"
 WINDOW_COLUMNS = (DAYS_COLUMN, CHANGE_COLUMN, TOTAL_COLUMN)
 """The only names the window value ever gets."""
 FILTERABLE_COLUMNS = (CHANGE_COLUMN, TOTAL_COLUMN)
-"""The window values a value slot may filter: never the date gap."""
+"""The window values window_slot may filter: never the date gap, which only
+window_day_gap.day_gap_slot filters."""
 WINDOWED = "windowed"
 SECONDS_PER_DAY = 86400
 RUNNING_FRAME = " ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW"

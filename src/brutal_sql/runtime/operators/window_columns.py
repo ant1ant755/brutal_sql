@@ -16,7 +16,8 @@ own JOIN lines (window_rows.rows_are_table_rows), not from the graph alone.
 * The row table: the measure's table, or for a date gap the table named
   after "previous / since last", else the date's table. A table named after
   those words must be the row table: "time since previous complaint" never
-  measures orders.
+  measures orders. A word there that names no table ("previous holiday")
+  means it does not apply (ANT-122).
 * The order column: a date of the output, on the row table for a date gap.
   For a measure, any table's date (order items by their order's date), but
   of two unnamed dates the row table's own wins. The date the question
@@ -60,6 +61,7 @@ from brutal_sql.runtime.operators.window_words import (
     names_a_measure,
     speaks_of_time,
     table_named_after,
+    word_follows,
 )
 from brutal_sql.runtime.value_model import Value
 from brutal_sql.sql.identifiers import quote_identifier
@@ -77,6 +79,7 @@ class WindowRequest:
     partition: str | None
     question: str
     value: Value | None = None
+    day_gap: Value | None = None
 
 
 @dataclass(frozen=True)
@@ -180,6 +183,9 @@ def _choose_row_table(
     named = None
     if kind is not None:
         named = table_named_after(graph, request.question, kind.end)
+        after = word_follows(request.question, kind.end)
+        if named is None and after and request.kind == PREVIOUS:
+            return None
     if measure is not None:
         table = measure.column.table
         return table if named in (None, table) else None

@@ -7,7 +7,8 @@ columns and the graph's tables; no word of the question reaches the SQL.
   "running total" or "cumulative";
 * table_named_after: the table the question names right after them
   ("previous order" -> orders), so "time since previous complaint" never
-  measures the gaps between orders;
+  measures the gaps between orders; word_follows tells a word that names
+  no table ("previous holiday") from the end of the question;
 * speaks_of_time: "days", "time", "gap" ... outside the hint's own words,
   so "time since previous order" is a date gap and "change in total amount
   since previous order" a measure's change;
@@ -36,6 +37,7 @@ TIME_WORDING = re.compile(
     r"(?<!\w)(days?|time|gaps?|how long|elapsed|interval)(?!\w)", re.IGNORECASE
 )
 WORD = re.compile(r"[a-z]+")
+FOLLOWING_WORD = re.compile(r"\s+[a-z]", re.IGNORECASE)
 POSSESSIVE_RULE = "possessive_previous"
 POSSESSIVE_PREVIOUS = re.compile(
     r"(?<!\w)(?:the|their|that|its)\s+([a-z_]+?)(?:'s|s'|’s)\s+"
@@ -83,6 +85,12 @@ def table_named_after(graph: Graph, question: str, end: int) -> str | None:
         if re.match(re.escape(name) + r"(?!\w)", rest)
     ]
     return max(found)[1] if found else None
+
+
+def word_follows(question: str, end: int) -> bool:
+    """Return True if a word follows question[:end] ("previous holiday"),
+    not the end, a number or a punctuation mark."""
+    return FOLLOWING_WORD.match(question, end) is not None
 
 
 def table_names(table: str) -> tuple[str, ...]:

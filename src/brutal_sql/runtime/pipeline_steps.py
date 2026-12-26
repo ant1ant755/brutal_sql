@@ -31,6 +31,11 @@ from brutal_sql.runtime.operators.top_n_per_group import TopNPerGroupOperator
 from brutal_sql.runtime.operators.union import UnionOperator
 from brutal_sql.runtime.operators.where import WhereOperator
 from brutal_sql.runtime.operators.window import WindowOperator
+from brutal_sql.runtime.operators.window_day_gap import (
+    DAY_GAP,
+    DayGapForm,
+    day_gap_form,
+)
 from brutal_sql.runtime.pipeline_hints import value_words
 from brutal_sql.runtime.pipeline_model import (
     AGG_FILL,
@@ -90,6 +95,27 @@ def window_readings(
         for value in values
     ]
     return [plain, *filtered]
+
+
+def window_stage_readings(
+    hint: Hint, question: str, values: Sequence[Value]
+) -> list[Reading]:
+    """Return window_readings of the numbers outside a day-gap form, then one
+    "day_gap" reading per number inside one ("more than 30 days after the
+    previous order", ANT-122): such a number is never a plain "value"."""
+    forms = [form for value in values if (form := day_gap_form(question, value))]
+    in_form = [form.value for form in forms]
+    outside = [value for value in values if value not in in_form]
+    gaps = [_day_gap_reading(hint, question, form) for form in forms]
+    return window_readings(hint, question, outside) + gaps
+
+
+def _day_gap_reading(hint: Hint, question: str, form: DayGapForm) -> Reading:
+    """Return the "day_gap" reading of form: its words and the hint's."""
+    parameters = {"hint": hint, "question": question, DAY_GAP: form.value}
+    spans = {*hint.words, *form.words}
+    words = tuple(sorted(spans, key=lambda found: (found.start, found.end)))
+    return Reading(WINDOW, (parameters,), words)
 
 
 def unique_words(values: Sequence[Value]) -> tuple[MatchedWords, ...]:

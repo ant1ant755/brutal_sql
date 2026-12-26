@@ -9,11 +9,12 @@ amount per customer and total amount more than 5" or "... where total
 amount is more than 5" does not: there the number belongs to the row's own
 total amount.
 
-A date gap is never filtered, and a number followed by "days" is never a
-filter: "more than 30 days since previous order" gets the plain gap (the
-day-gap filter is ANT-122; the operator leaves such a value out,
-is_day_count). The value needs comparison words ("more
-than"); a bare number is never a filter.
+A date gap is never filtered here, and a number followed by "days" is
+never a filter: "more than 30 days since previous order" gets the plain gap
+(the operator leaves such a value out, is_day_count). The one day-gap
+filter is window_day_gap.py's form, given as "day_gap" (ANT-122). The
+value needs comparison words ("more than"); a bare number is never a
+filter.
 """
 
 import re

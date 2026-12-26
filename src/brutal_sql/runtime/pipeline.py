@@ -32,7 +32,9 @@ Known limits:
 * compare_group form 2 never combines with a WHERE value (ANT-101).
 * "= MAX" over a COUNT or AGG column of a grouped candidate is not built:
   compare_overall refuses aggregation candidates (ANT-124).
-* ORDER BY + LIMIT after a window (ANT-121); a day-gap filter (ANT-122).
+* ORDER BY + LIMIT after a window (ANT-121). A day gap is filtered only in
+  window_day_gap.py's one form ("more than 30 days after the previous
+  order", ANT-122).
 """
 
 from collections.abc import Callable, Sequence
@@ -58,7 +60,7 @@ from brutal_sql.runtime.pipeline_steps import (
     parameters_for,
     pipeline_registry,
     where_reading,
-    window_readings,
+    window_stage_readings,
 )
 from brutal_sql.runtime.registry import OperatorRegistry
 from brutal_sql.runtime.value_model import Value
@@ -216,7 +218,7 @@ def _window_stage(plan: _Plan, version: Version) -> list[Version]:
     readings = [
         reading
         for hint in plan.hints_for(WINDOW)
-        for reading in window_readings(hint, plan.question, numbers)
+        for reading in window_stage_readings(hint, plan.question, numbers)
     ]
     return plan.runner.branch(version, readings)
 
