@@ -19,6 +19,7 @@ from brutal_sql.flow.answer_question import answer_with_operators as answer
 from brutal_sql.flow.prepared_schema import PreparedSchema, prepare_schema
 from brutal_sql.flow.size_estimate import MAX_CANDIDATES
 from brutal_sql.flow.test_golden_count_postgres import ANNOTATIONS_FILE
+from brutal_sql.runtime.answer_groups import is_ungrouped_aggregate
 from brutal_sql.scoring import MiniLMEncoder
 from brutal_sql.sql.test_join_builder_postgres import open_connection
 
@@ -191,3 +192,48 @@ def test_the_tickets_questions_the_pipeline_cannot_read_are_refused(
     """Each needs a candidate the operator only accepts after a WHERE or
     AGG fill, a joined table or a filter the deeper path never applies."""
     assert answer(prepared, question).status == CANNOT_ANSWER, question
+
+
+@pytest.mark.parametrize(
+    ("question", "column"),
+    [
+        ("latest total amount per customer", "orders.total_amount"),
+        ("latest order amount per customer", "orders.total_amount"),
+        ("how much did each customer spend on their latest order", None),
+        ("number of orders per customer", None),
+        ("total quantity per product", None),
+    ],
+)
+def test_a_per_group_question_is_never_one_ungrouped_number(
+    prepared: PreparedSchema,
+    joins_shop_schema: ConnectionSettings,
+    question: str,
+    column: str | None,
+) -> None:
+    """main answered these with one MAX / COUNT / SUM over all rows (or,
+    at 3/2/1/1, kept Bob's NULL row); now refused, or each customer's
+    latest amount."""
+    result = answer(prepared, question)
+    if result.status == CANNOT_ANSWER:
+        assert result.reason is not None
+        return
+    assert result.chosen is not None and column is not None, question
+    assert not is_ungrouped_aggregate(result.chosen.version), question
+    got, expected = with_added_rows(
+        joins_shop_schema, result, column, AMOUNTS.format(n=1)
+    )
+    assert got == expected, question
+
+
+@pytest.mark.parametrize(
+    "question", ["average total amount per order", "average quantity per order item"]
+)
+def test_an_average_per_row_of_the_named_table_is_still_answered(
+    prepared: PreparedSchema, question: str
+) -> None:
+    """AVG of the orders' (order items') own column is the average per order
+    (order item): one number by design."""
+    result = answer(prepared, question)
+    assert result.status == ANSWERED, question
+    assert result.chosen is not None
+    assert result.chosen.query.sql.startswith("SELECT AVG(")

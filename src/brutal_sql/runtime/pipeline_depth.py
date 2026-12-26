@@ -90,13 +90,12 @@ def deeper_matches(
     ("spent" of an agg_fill SUM) means nothing deeper (ANT-130). Then, for
     each grouping hint (grouping_hints) that no match of top accepts: the
     first per_operator matches of ranking not in top that read one table
-    only, the table the
-    question ranks (fits_single_table), that the operator accepts with one
-    of those hints, and whose window reads only that table, partitions by
-    a NOT NULL foreign key (window_fits) and reads every column the
-    question names (asks_only_window_columns). Each is listed once, in
-    ranking order. Raises OperatorError if an
-    argument has the wrong type or per_operator is not an int of at least 1.
+    only, the table the question ranks (fits_single_table), that the
+    operator accepts with one of those hints, and whose window reads only
+    that table, partitions by a NOT NULL foreign key (window_fits) and
+    reads every column the question names (asks_only_window_columns). Each
+    is listed once, in ranking order. Raises OperatorError if an argument
+    has the wrong type or per_operator is not an int of at least 1.
     """
     _check_input(question, hints, (top, ranking), (graph, values), per_operator)
     routed = grouping_hints(question, hints)
