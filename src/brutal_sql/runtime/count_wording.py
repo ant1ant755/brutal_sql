@@ -13,8 +13,8 @@ count_wording returns the question with each "the most", "the fewest" or
 highest number of" or "the lowest number of", only when the next words
 name a table of the graph by all the words of its name ("orders", "order
 items", singular or plural), a table is named before the phrase (the
-subject whose rows are ranked, counted_subject), and only for a plain
-question: every word is
+subject whose rows are ranked, counted_subject), no other table word is
+in the question, and only for a plain question: every word is
 a word of a hint, of a table name, of an edge verb ("placed") or one of
 CONNECTIVES. "the customer from UK with the most orders" or "... per
 country" keep their words: a filter or a group the count would not hold.
@@ -78,12 +78,12 @@ def counted_subject(question: str, hints: Sequence[Hint], graph: Graph) -> str |
 def _counted_spans(
     question: str, hints: Sequence[Hint], graph: Graph
 ) -> list[tuple[int, int]]:
-    """Return the (start, end) of each phrase count_wording rewrites: in a
-    plain question, a COUNT_WORDING phrase of an ORDER BY hint with a table
-    named before it and a table's name right after it."""
+    """Return the (start, end) of the phrase count_wording rewrites, [] or
+    one: in a plain question with one COUNT_WORDING phrase of an ORDER BY
+    hint, a table named before it (the subject), a table's name right after
+    it (the counted table) and no other table word anywhere."""
     if not _is_plain(question, hints, graph):
         return []
-    names = _table_names(graph)
     spans = {
         (matched.start, matched.end)
         for hint in hints
@@ -91,12 +91,22 @@ def _counted_spans(
         for matched in hint.words
         if matched.text.lower() in COUNT_WORDING
     }
-    return [
-        (start, end)
-        for start, end in spans
-        if _names_a_table(question[end:], list(names.values()))
-        and _first_table(question[:start], names) is not None
-    ]
+    if len(spans) != 1:
+        return []
+    ((start, end),) = spans
+    names = _table_names(graph)
+    subject = _first_table(question[:start], names)
+    counted = _table_after(question[end:], names)
+    if subject is None or counted is None:
+        return []
+    named = len(names[subject]) + len(names[counted])
+    return [(start, end)] if _table_word_count(question, graph) == named else []
+
+
+def _table_word_count(question: str, graph: Graph) -> int:
+    """Return how many words of the question are table words."""
+    tables = table_words(graph)
+    return sum(is_table_word(word, tables) for word in words_of(question))
 
 
 def _is_plain(question: str, hints: Sequence[Hint], graph: Graph) -> bool:
@@ -120,13 +130,17 @@ def _is_plain(question: str, hints: Sequence[Hint], graph: Graph) -> bool:
     )
 
 
-def _names_a_table(after: str, names: list[list[str]]) -> bool:
-    """Return True if the words right after a phrase are a table's name."""
+def _table_after(after: str, names: dict[str, list[str]]) -> str | None:
+    """Return the table named by the words right after a phrase, the
+    longest name first; None if they name none."""
     found = NEXT_WORDS.match(after)
     if found is None:
-        return False
+        return None
     words = [singular(word) for word in found.groups() if word]
-    return any(words[: len(name)] == name for name in names)
+    for table, name in sorted(names.items(), key=lambda item: -len(item[1])):
+        if words[: len(name)] == name:
+            return table
+    return None
 
 
 def _first_table(text: str, names: dict[str, list[str]]) -> str | None:

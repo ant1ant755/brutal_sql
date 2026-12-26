@@ -58,6 +58,9 @@ def test_the_most_of_a_table_is_written_as_a_count(
         "the customer with the most orders and the fewest complaints",
         "latest 2 orders per customer",
         "which has the most orders",
+        "the customer with the most orders that have complaints",
+        "the customer with the most orders with order items",
+        "which customer has the most orders received complaints",
         "the most orders",
     ],
 )
