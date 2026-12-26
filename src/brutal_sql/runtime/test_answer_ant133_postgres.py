@@ -131,11 +131,32 @@ def test_a_subject_with_their_is_answered_per_customer(
         try:
             for statement in MORE_TIES if with_ties else ():
                 connection.exec_driver_sql(statement)
-            expected = by_hand(connection, table, condition)
-            assert expected or not with_ties
-            assert answered_rows(connection, result, table) == expected
+            check_rows(connection, result, table, condition, with_ties)
         finally:
             transaction.rollback()
+
+
+def check_rows(
+    connection: Connection, result: Answer, table: str, condition: str, ties: bool
+) -> None:
+    """Assert the answer's rows and customers are the hand-written ones.
+
+    With the tie rows, order 13 is exactly 30 days after customer 1's order
+    11 and order 14 ties with it: ">= 30" keeps 13, "> 30" drops it.
+    """
+    expected = by_hand(connection, table, condition)
+    assert expected or (table == "complaints" and not ties)
+    got = answered_rows(connection, result, table)
+    assert got == expected
+    assert {customer for _, customer in got} == distinct_customers(expected)
+    if ties and table == "orders":
+        assert ((13, 1) in expected) == ("=" in condition)
+        assert (14, 1) not in expected
+
+
+def distinct_customers(rows: list) -> set:
+    """Return the customers of the hand-written rows, each once."""
+    return {customer for _, customer in rows}
 
 
 @pytest.mark.parametrize("question", REFUSED)

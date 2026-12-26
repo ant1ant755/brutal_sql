@@ -12,8 +12,9 @@ fine when it is any of these:
 
 * the end of the question, a number or a punctuation mark;
 * one of CONNECTORS ("previous for each customer", "previous and ...");
-* a word ending in "ed" ("previous placed order", "previous filed
-  complaint", "previous shipped order");
+* a word ending in "ed" or "ing" ("previous placed order", "previous
+  filed complaint", "previous ordering", "previous booking"), or any word
+  right before a graph table's name ("previous paid order");
 * one of ROW_WORDS, words that name a row of any table ("previous one",
   "previous row", "previous purchase", "previous date") or a time word
   ("since previous day");
@@ -22,8 +23,9 @@ fine when it is any of these:
 
 Any other word means the hint names something the schema does not hold:
 "previous holiday", "previous visit" (on a schema with no visits),
-"previous month", "previous big order". Only a previous-row hint is
-checked; a running total never reads this word.
+"previous month", "previous trip". ROW_WORDS is a closed list, so a
+synonym outside it is refused. Only a previous-row hint is checked; a
+running total never reads this word.
 """
 
 import re
@@ -55,9 +57,15 @@ ROW_WORDS = frozenset(
         *("one", "ones", "row", "rows", "record", "records", "entry", "entries"),
         *("event", "events", "purchase", "purchases", "transaction"),
         *("transactions", "sale", "sales", "date", "dates", "timestamp"),
+        *("buy", "checkout", "payment", "invoice", "request", "submission"),
+        *("ticket", "case", "issue", "report", "claim", "incident"),
     }
 )
-"""Words that name a row of the window's table, whatever the table."""
+"""Words that name a row of the window's table, whatever the table: a
+closed list ("previous buy", "previous ticket"), so a synonym outside it is
+refused."""
+VERB_ENDINGS = ("ed", "ing")
+"""'previous placed order', 'previous ordering', 'previous booking'."""
 
 
 def names_what_follows(graph: Graph, hint: Hint, question: str) -> bool:
@@ -72,9 +80,11 @@ def names_what_follows(graph: Graph, hint: Hint, question: str) -> bool:
     if found is None:
         return True
     word = found.group(1).lower()
-    if word in CONNECTORS or word in ROW_WORDS or word.endswith("ed"):
+    if word in CONNECTORS or word in ROW_WORDS or word.endswith(VERB_ENDINGS):
         return True
     if TIME_WORDING.fullmatch(word) is not None:
+        return True
+    if table_named_after(graph, text, found.end()) is not None:
         return True
     named = table_named_after(graph, text, kind.end)
     return named is not None or singular(word) in graph_words(graph)

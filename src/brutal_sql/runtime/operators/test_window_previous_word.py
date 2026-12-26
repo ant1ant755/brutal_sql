@@ -40,6 +40,12 @@ def window_hint(question: str) -> Hint:
         "orders with time since previous day",
         "orders with time since previous customer",
         "orders with time since previous total amount",
+        "orders with time since previous paid order",
+        "orders with time since last sold order",
+        "orders with time since previous big order",
+        "orders with time since previous ordering",
+        "orders with time since previous booking",
+        "complaints with time since previous ticket",
         "orders with running total of total amount per customer",
     ],
 )
@@ -57,7 +63,9 @@ def test_a_word_that_names_a_row_or_nothing_at_all_is_fine(question: str) -> Non
         "orders with days since previous holidays",
         "orders with time since previous visit",
         "orders with time since previous month",
-        "orders with time since previous big order",
+        "orders with time since previous holiday season",
+        "orders with time since previous trip",
+        "orders with time since previous year",
         "complaints with time since previous review",
     ],
 )
