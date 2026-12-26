@@ -1,10 +1,11 @@
-"""query_rows runs exactly one SELECT, read only (ANT-78 review rounds 1 and 2).
+"""Generated SQL that writes is refused on the reader path (ANT-78, ANT-129).
 
-The Ask page runs SQL read from the work folder's candidates file, so SQL
-that writes must never commit: a string holding several statements (e.g.
-"...; COMMIT; INSERT ...") is refused by the extended query protocol, and a
-single statement that writes is refused by the read-only transaction.
-Never skipped: start the database with `docker compose up -d`.
+The pages run SQL read from the work folder's candidates file, so SQL that
+writes must never commit. Every page runs it through generated_sql, as the
+least-privilege reader (ui/conftest.py grants it joins_shop): a string
+holding several statements (e.g. "...; COMMIT; INSERT ...") is refused, and
+a single SELECT that writes is refused too. Never skipped: start the
+database with `docker compose up -d`.
 """
 
 from collections.abc import Iterator
@@ -16,9 +17,10 @@ from sqlalchemy import create_engine, text
 
 from brutal_sql.candidates import Candidate
 from brutal_sql.db.connection_settings import ConnectionSettings
+from brutal_sql.db.read_only_settings import read_only_settings_from_environment
 from brutal_sql.flow.answer_question import ANSWERED
 from brutal_sql.scoring.test_embedder import FakeEncoder
-from brutal_sql.ui import aggregation_section, ask_page
+from brutal_sql.ui import ask_page, generated_sql
 from brutal_sql.ui.test_ask_page import RUN_TIMEOUT, answer_of, ask, fake_flow
 from brutal_sql.ui.test_ask_page import open_page as open_ask_page
 
@@ -53,10 +55,23 @@ def customer_ids(settings: ConnectionSettings) -> list[int]:
 
 
 def refused_message(sql: str) -> str:
-    """Run sql through query_rows; return the error it showed (it must fail)."""
-    with patch.object(aggregation_section.st, "error") as shown:
-        assert aggregation_section.query_rows("joins_shop", sql) is None
+    """Run sql through preview_rows as the reader; return the error it showed."""
+    with patch.object(generated_sql.st, "error") as shown:
+        assert generated_sql.preview_rows("joins_shop", sql) is None
     return shown.call_args.args[0]
+
+
+def assert_no_secret_shown(message: str, admin: ConnectionSettings) -> None:
+    """Neither the admin's nor the reader's username or password is in message.
+
+    The database is named by host, port and name, which may contain a user
+    name (e.g. database brutal_sql_wt1, user brutal_sql), so it is cut first.
+    """
+    reader = read_only_settings_from_environment("joins_shop")
+    assert reader is not None, "the read-only user should be set in .env"
+    rest = message.replace(admin.describe_database(), "")
+    assert_no_credentials(rest, admin)
+    assert_no_credentials(rest, reader)
 
 
 def assert_no_credentials(message: str, settings: ConnectionSettings) -> None:
@@ -74,41 +89,39 @@ def writing_function(
     run_sql(joins_shop_schema, "DROP FUNCTION joins_shop.add_customer()")
 
 
-def test_a_select_returns_its_first_rows(
+def test_a_select_runs_as_the_reader_and_returns_its_rows(
     joins_shop_schema: ConnectionSettings,
 ) -> None:
-    rows = aggregation_section.query_rows(
-        "joins_shop", "SELECT id FROM joins_shop.customer"
+    rows = generated_sql.preview_rows(
+        "joins_shop", "SELECT id FROM joins_shop.customer ORDER BY id"
     )
     assert rows == (["id"], [(1,), (2,), (3,)])
 
 
-def test_a_single_select_that_writes_is_refused_read_only(
+def test_a_select_that_calls_a_writing_function_is_refused(
     writing_function: ConnectionSettings,
 ) -> None:
     before = customer_ids(writing_function)
     message = refused_message("SELECT joins_shop.add_customer()")
-    assert "read-only transaction" in message
-    assert_no_credentials(message, writing_function)
+    assert message.startswith(generated_sql.RUN_FAILED)
+    assert_no_secret_shown(message, writing_function)
     assert customer_ids(writing_function) == before
 
 
-def test_commit_then_insert_is_refused_and_writes_nothing(
-    joins_shop_schema: ConnectionSettings,
+@pytest.mark.parametrize(
+    "sql",
+    [
+        COMMIT_THEN_INSERT.replace("(99,", "(94,"),
+        ASK_WRAPPER_BREAKOUT.replace("(98,", "(93,"),
+    ],
+)
+def test_several_statements_are_refused_on_the_reader_path(
+    joins_shop_schema: ConnectionSettings, sql: str
 ) -> None:
     before = customer_ids(joins_shop_schema)
-    message = refused_message(COMMIT_THEN_INSERT)
-    assert message.startswith("The query failed")
-    assert_no_credentials(message, joins_shop_schema)
-    assert customer_ids(joins_shop_schema) == before
-
-
-def test_breaking_out_of_the_wrapper_is_refused_and_writes_nothing(
-    joins_shop_schema: ConnectionSettings,
-) -> None:
-    before = customer_ids(joins_shop_schema)
-    message = refused_message(ASK_WRAPPER_BREAKOUT)
-    assert "cannot insert multiple commands into a prepared statement" in message
+    message = refused_message(sql)
+    assert message.startswith(generated_sql.RUN_FAILED)
+    assert_no_secret_shown(message, joins_shop_schema)
     assert customer_ids(joins_shop_schema) == before
 
 

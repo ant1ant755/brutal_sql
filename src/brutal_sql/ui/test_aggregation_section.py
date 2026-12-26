@@ -1,21 +1,30 @@
 """AppTest tests for the aggregation section of the "Join trees" page.
 
 The schema loading is faked with the roled shop graph, so no database is
-needed; a failing query is faked at the engine.
+needed; a failing run is injected at the reader's driver connect, behind a
+closed port.
 """
 
+from pathlib import Path
+
+import psycopg
 import pytest
-from sqlalchemy.exc import SQLAlchemyError
 from streamlit.testing.v1 import AppTest
 
+from brutal_sql.db import least_privilege
 from brutal_sql.db.connection_settings import ConnectionSettings
+from brutal_sql.db.read_only_settings import (
+    READ_ONLY_PASSWORD_KEY,
+    READ_ONLY_USER_KEY,
+)
 from brutal_sql.flow import check_candidate_limit, generate_aggregation_shapes
 from brutal_sql.flow.test_aggregation_shapes import keyed_graph
 from brutal_sql.graph import Graph
-from brutal_sql.ui import aggregation_section, join_trees_page
+from brutal_sql.ui import aggregation_section, generated_sql, join_trees_page
 from brutal_sql.ui.test_join_trees_page import RUN_TIMEOUT, SETTINGS, open_page, submit
 
 FAKE_USER, FAKE_PASSWORD = "FAKE_USER_3K9", "FAKE_PASS_7W2"
+FAKE_ADMIN, FAKE_ADMIN_PASSWORD = "FAKE_ADMIN_5T4", "FAKE_ADMIN_PASS_2M8"
 
 
 @pytest.fixture
@@ -66,38 +75,57 @@ def test_a_run_over_the_limit_shows_the_error(
     assert len(page.metric) == 1 and not page.exception
 
 
-class FailingEngine:
-    """An engine whose connection fails with the fake credentials in the text."""
-
-    def connect(self) -> None:
-        raise SQLAlchemyError(f"login failed for {FAKE_USER} with {FAKE_PASSWORD}")
-
-    def dispose(self) -> None:
-        return None
+FAKE_HOST_PORT_DB = "127.0.0.1:1/nowhere"
+"""A closed port: nothing listens there, so no database is ever reached."""
 
 
-FAKE_SETTINGS = ConnectionSettings(
-    "127.0.0.1", 5432, "db", "shop", username=FAKE_USER, password=FAKE_PASSWORD
-)
+def write_down_database_env(path: Path) -> Path:
+    """Write a .env whose reader has the fake secrets and a closed port."""
+    path.write_text(
+        "POSTGRES_HOST=127.0.0.1\nPOSTGRES_PORT=1\nPOSTGRES_DB=nowhere\n"
+        f"POSTGRES_USER={FAKE_ADMIN}\nPOSTGRES_PASSWORD={FAKE_ADMIN_PASSWORD}\n"
+        f"{READ_ONLY_USER_KEY}={FAKE_USER}\n{READ_ONLY_PASSWORD_KEY}={FAKE_PASSWORD}\n"
+    )
+    return path
+
+
+@pytest.fixture
+def failing_reader(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
+    """Point the reader at a closed port; its connect fails naming the secrets.
+
+    Returns the users the injected connect was called with.
+    """
+    for key in ("HOST", "PORT", "DB", "USER", "PASSWORD"):
+        monkeypatch.delenv(f"POSTGRES_{key}", raising=False)
+    monkeypatch.delenv(READ_ONLY_USER_KEY, raising=False)
+    monkeypatch.delenv(READ_ONLY_PASSWORD_KEY, raising=False)
+    env_file = write_down_database_env(tmp_path / "down.env")
+    monkeypatch.setattr(generated_sql, "READER_ENV_FILE", env_file)
+    users: list[str] = []
+
+    def failing_connect(settings: ConnectionSettings) -> None:
+        users.append(str(settings.username))
+        raise psycopg.OperationalError(
+            f'password authentication failed for user "{FAKE_USER}" '
+            f"(password {FAKE_PASSWORD})"
+        )
+
+    monkeypatch.setattr(least_privilege, "connect", failing_connect)
+    return users
 
 
 def test_a_failed_query_shows_a_masked_error(
-    roled_loading: None, monkeypatch: pytest.MonkeyPatch
+    roled_loading: None, failing_reader: list[str]
 ) -> None:
-    monkeypatch.setattr(
-        aggregation_section,
-        "connection_settings_from_environment",
-        lambda s: FAKE_SETTINGS,
-    )
-    monkeypatch.setattr(
-        aggregation_section, "create_engine", lambda url: FailingEngine()
-    )
     page = choose_tree(submit(open_page(), "shop", max_tables=2), 0)
     page.button(key="agg_run").click()
     page = page.run(timeout=RUN_TIMEOUT)
+    assert len(failing_reader) == 1, "the run should try the reader's connection"
     shown = " ".join(str(element.value) for element in page.error)
-    assert "The query failed" in shown, "the failure should be shown"
-    leaked = FAKE_USER in shown or FAKE_PASSWORD in shown
+    assert shown.startswith(generated_sql.RUN_FAILED), "the failure should be shown"
+    assert FAKE_HOST_PORT_DB in shown, "the error should name host, port and database"
+    secrets = (FAKE_USER, FAKE_PASSWORD, FAKE_ADMIN, FAKE_ADMIN_PASSWORD)
+    leaked = any(secret in shown for secret in secrets)
     assert not leaked, "the page must not show the database username or password"
     assert not page.dataframe and not page.exception
 
