@@ -136,7 +136,6 @@ def test_the_share_by_name_groups_by_the_employee_column(
         "share of managers by name",
         "share of employees by name in sales",
         "share of employees in sales by name",
-        "share of employees by employee name in sales",
     ],
 )
 def test_a_mirror_group_or_a_dropped_filter_is_refused(

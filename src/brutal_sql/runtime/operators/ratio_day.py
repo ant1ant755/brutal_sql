@@ -41,6 +41,8 @@ def groups_by_day(graph: Graph, question: str, group: OutputItem) -> bool:
     phrase = group_phrase(graph, question, group)
     if phrase is None:
         return False
+    # GROUPED_BY ends right after the name ((?!\w)), so the last word of the
+    # match is the last word of the group name, whatever follows it.
     return WORD_BREAK.split(phrase.group(0))[-1].lower() in DAY_WORDS
 
 

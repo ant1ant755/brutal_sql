@@ -78,10 +78,13 @@ def group_clause(
     return start, len(question) if clause_end is None else clause_end.start()
 
 
-def group_phrase(graph: Graph, question: str, group: OutputItem) -> re.Match | None:
+def group_phrase(
+    graph: Graph, question: str, group: OutputItem, with_copies: bool = False
+) -> re.Match | None:
     """Return the last phrase of question grouping by exactly the group
-    column ("by order date"), or None; group_clause starts at it."""
-    names = group_phrase_names(graph, group)
+    column ("by order date"), or None; group_clause starts at it.
+    with_copies counts mirror copies as columns (see is_shared)."""
+    names = group_phrase_names(graph, group, with_copies)
     phrases = [
         match
         for name in {*names, *(plural(name) for name in names)}
@@ -101,14 +104,19 @@ def outside_clause(question: str, clause: tuple[int, int]) -> str:
     return f"{question[:start]} , {question[end:]}"
 
 
-def group_phrase_names(graph: Graph, group: OutputItem) -> tuple[str, ...]:
+def group_phrase_names(
+    graph: Graph, group: OutputItem, with_copies: bool = False
+) -> tuple[str, ...]:
     """Return every name a question may use for the group column.
 
     Its own names, less any bare column name another non-key column of the
-    graph shares, plus its qualified names.
+    graph shares (with_copies: or a mirror copy of one), plus its qualified
+    names.
     """
     own = [
-        name for name in group_names(graph, group) if not is_shared(graph, name, group)
+        name
+        for name in group_names(graph, group)
+        if not is_shared(graph, name, group, with_copies)
     ]
     return tuple(dict.fromkeys([*own, *qualified_group_names(graph, group)]))
 
@@ -139,15 +147,18 @@ def ends_phrase(question: str, end: int) -> bool:
     return word.lower() in PHRASE_ENDS
 
 
-def is_shared(graph: Graph, name: str, group: OutputItem) -> bool:
+def is_shared(
+    graph: Graph, name: str, group: OutputItem, with_copies: bool = False
+) -> bool:
     """Return True if name is a bare column name of the non-key group column
-    and two or more non-key columns of graph go by it."""
+    and two or more non-key columns of graph go by it. A mirror's copy of a
+    column counts only with with_copies (how main counted before ANT-132)."""
     if group.role is ColumnRole.KEY or name.lower() in table_names(group.column.table):
         return False
     owners = [
         attribute
         for node in graph.nodes
-        if counts_as_owner(node, group)
+        if with_copies or counts_as_owner(node, group)
         for attribute in node.attributes
         if attribute.role is not ColumnRole.KEY
         and name.lower() in attribute_names(attribute.name, attribute.readable_name)

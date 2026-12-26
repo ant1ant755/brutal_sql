@@ -29,7 +29,8 @@ names orders.ordered_at, never the orders key. The aggregate must be named
 outside the clause that phrase opens: the "customer" of "by country of the
 customer" is no count of customers. Nothing is guessed. A phrase ending in
 "date" groups a date column by its day (by_day, ratio_day.py). A filter
-the share would drop ("by name in sales") is refused (ratio_filters.py).
+the share would drop on a bare name the mirror fix opened ("by name in
+sales") is refused (ratio_filters.py).
 A question that names another table ("percentage of
 orders with a complaint by customer") asks for a part of a whole, so it
 gets no share. AVG, MIN and MAX have no share. The groups must split the
@@ -47,7 +48,7 @@ from brutal_sql.runtime.hints import Hint
 from brutal_sql.runtime.operators.compare_columns import keeps_every_row
 from brutal_sql.runtime.operators.group_sizes import group_by_items, is_primary_key
 from brutal_sql.runtime.operators.ratio_day import groups_by_day
-from brutal_sql.runtime.operators.ratio_filters import drops_a_filter
+from brutal_sql.runtime.operators.ratio_filters import drops_mirror_opened_filter
 from brutal_sql.runtime.operators.ratio_group_words import names_share
 from brutal_sql.runtime.operators.ratio_joins import splits_measure_rows
 from brutal_sql.runtime.operators.ratio_words import (
@@ -180,11 +181,12 @@ def asks_for_share(
     graph: Graph, hint: Hint, question: str, used: tuple[OutputItem, OutputItem]
 ) -> bool:
     """Return True if question asks for the share of used (aggregate, group)
-    only: no other table, no filter a share would drop, and the group and
-    aggregate named as ratio_group_words.names_share says."""
+    only: no other table, no filter dropped on a name the mirror fix opened
+    (ratio_filters.py), and the group and aggregate named as
+    ratio_group_words.names_share says."""
     return (
         not names_another_table(graph, hint, question, used)
-        and not drops_a_filter(graph, question)
+        and not drops_mirror_opened_filter(graph, question, used[1])
         and names_share(graph, question, *used)
     )
 

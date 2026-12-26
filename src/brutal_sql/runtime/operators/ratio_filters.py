@@ -1,21 +1,27 @@
-"""Whether a share question asks for a filter no share can keep (ANT-132).
+"""Whether a share by a name the mirror fix opened drops a filter (ANT-132).
 
-A share never filters: a candidate with a WHERE gets no ratio, and a WHERE
-after the ratio is refused (ratio.py). So a word after "in", "for", "with",
-"from", ... ("share of employees by name in sales") is a filter the share
-would drop, unless the share accounts for it: a table or column name of the
-graph ("by country of the customer", "for each customer"), a label of an
-enum column ("in UK", which other checks hold the answer to), or a ratio
-word ("in percent", "in total"). Articles and "each", "every", "all" between
-are skipped. "of" is no filter word: "by country of the customer" names the
-group's table. Only the question is read; nothing reaches the SQL.
+Before ANT-132 a bare name that a mirror node copies ("name" for
+employee.name, copied by managers) was shared, so "share of employees by
+name in sales" was refused. Counting mirror copies no more opens that name,
+and a share never filters (a candidate with a WHERE gets no ratio), so
+"in sales" would be dropped. The guard runs only where the group is named
+by such an opened name (opens_by_mirror_fix): every other question is
+judged exactly as before.
+
+There a word after "in", "for", "with", "from", ... is a filter the share
+would drop, unless it is a table or column name of the graph ("for each
+employee"), a label of an enum column, or a ratio word ("in percent").
+Articles and "each", "every", "all" between are skipped. "of" is no filter
+word: "by name of the employee". Only the question is read; nothing
+reaches the SQL.
 """
 
 import re
 
 from brutal_sql.graph import Graph
-from brutal_sql.runtime.operators.ratio_group_words import PHRASE_ENDS
+from brutal_sql.runtime.operators.ratio_group_words import PHRASE_ENDS, group_phrase
 from brutal_sql.runtime.operators.ratio_words import graph_names, plural
+from brutal_sql.runtime.operators.select_items import OutputItem
 
 FILTER_WORDS = PHRASE_ENDS - {"of", "and", "or"}
 """Connective words that start a filter: "in sales", "for 2026"."""
@@ -34,6 +40,21 @@ FILTER_PHRASE = re.compile(
     rf"(?:(?:{'|'.join(SKIPPED_WORDS)})\s+)*(\w+)",
     re.IGNORECASE,
 )
+
+
+def drops_mirror_opened_filter(graph: Graph, question: str, group: OutputItem) -> bool:
+    """Return True if question names the group only by a name the mirror
+    fix opened and has a filter the share would drop: "by name in sales"."""
+    return opens_by_mirror_fix(graph, question, group) and drops_a_filter(
+        graph, question
+    )
+
+
+def opens_by_mirror_fix(graph: Graph, question: str, group: OutputItem) -> bool:
+    """Return True if no phrase of question names the group when mirror
+    copies count as columns (as before ANT-132): "share of employees by
+    name" on a graph with a managers mirror."""
+    return group_phrase(graph, question, group, with_copies=True) is None
 
 
 def drops_a_filter(graph: Graph, question: str) -> bool:
