@@ -44,6 +44,7 @@ from brutal_sql.runtime.answer import (
     ScoredVersion,
     score_versions,
 )
+from brutal_sql.runtime.answer_groups import per_group_phrases
 from brutal_sql.runtime.answer_hints import RefusalFacts
 from brutal_sql.runtime.pipeline import expand_candidates
 from brutal_sql.runtime.pipeline_model import PipelineLimits
@@ -196,8 +197,9 @@ def _operate(
             f"cannot apply the operators on schema {prepared.schema!r}: {error}"
         ) from error
     unclear, min_score = judged
+    groups = per_group_phrases(question)
     facts = RefusalFacts(
-        retrieved.best_score, min_score, scored, hints, values, unclear, exists
+        retrieved.best_score, min_score, scored, hints, values, unclear, exists, groups
     )
     return facts, chosen
 

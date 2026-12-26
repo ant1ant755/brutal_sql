@@ -20,6 +20,7 @@ from brutal_sql.runtime.answer import (
     negation_meets_exists,
 )
 from brutal_sql.runtime.answer_exists import CONTRADICTS, FITS, NAMED
+from brutal_sql.runtime.answer_groups import drops_grouping
 from brutal_sql.runtime.answer_trail import Trail, build_trail
 from brutal_sql.runtime.hints import Hint, MatchedWords
 from brutal_sql.runtime.pipeline_model import AGG_FILL, Version
@@ -46,7 +47,8 @@ class RefusalFacts:
     comes best first, as score_versions returns it; unclear is True when
     the question has an unclear negation (values.plain_question); exists
     is answer_exists.exists_fit of the best version: "fits", "named" (a
-    negated comparison may then meet its EXISTS) or "contradicts".
+    negated comparison may then meet its EXISTS) or "contradicts"; groups
+    are the question's "per <group>" phrases (answer_groups, ANT-130).
     """
 
     best_score: float | None
@@ -56,6 +58,7 @@ class RefusalFacts:
     values: Sequence[Value]
     unclear: bool = False
     exists: str = FITS
+    groups: tuple[str, ...] = ()
 
 
 def closest_matches(
@@ -86,8 +89,9 @@ def refusal_reason(facts: RefusalFacts) -> str:
     The first cause that holds is named: retrieval below min_score, no
     runnable version, the best version below min_score after re-scoring,
     an unclear negation, a negated comparison met by an EXISTS the
-    question does not name, an asked phrase left unused, a number left
-    unused, then an [NOT] EXISTS that contradicts the question's negation.
+    question does not name, an asked phrase left unused, a "per <group>"
+    answered by one ungrouped number, a number left unused, then an
+    [NOT] EXISTS that contradicts the question's negation.
     "; closest: <sentence>" follows when there is a version. Raises
     AnswerError if facts is not RefusalFacts or none of these causes holds
     (the answer is no refusal).
@@ -127,15 +131,29 @@ def _question_cause(facts: RefusalFacts) -> str | None:
     named = facts.exists == NAMED
     if not named and negation_meets_exists(version, facts.hints):
         return "the closest version meets the negated comparison with EXISTS"
-    phrases = unused_hint_words(version, facts.hints)
-    if phrases:
-        return "the closest version leaves " + _quoted(phrases) + " unused"
+    unused = _unused_phrase_cause(version, facts)
+    if unused:
+        return unused
     numbers = unused_numbers(version, facts.values)
     if numbers:
         noun = "number" if len(numbers) == 1 else "numbers"
         return f"the closest version leaves the {noun} {_quoted(numbers)} unused"
     if facts.exists == CONTRADICTS:
         return "no version's [NOT] EXISTS fits the negation of the question"
+    return None
+
+
+def _unused_phrase_cause(version: Version, facts: RefusalFacts) -> str | None:
+    """Return the cause when version leaves an asked phrase unused, or
+    answers a "per <group>" question with one ungrouped number; else None."""
+    phrases = unused_hint_words(version, facts.hints)
+    if phrases:
+        return "the closest version leaves " + _quoted(phrases) + " unused"
+    if drops_grouping(version, facts.groups):
+        return (
+            "the closest version leaves " + _quoted(facts.groups) + " unused: "
+            "it is one number for all rows"
+        )
     return None
 
 

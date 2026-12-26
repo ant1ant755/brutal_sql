@@ -23,6 +23,7 @@ from brutal_sql.flow.fallback import Fallback, ask_fallback
 from brutal_sql.flow.prepared_schema import PreparedSchema
 from brutal_sql.runtime.answer import AnswerError, ChosenVersion, covers_question
 from brutal_sql.runtime.answer_exists import CONTRADICTS, NAMED
+from brutal_sql.runtime.answer_groups import drops_grouping
 from brutal_sql.runtime.answer_hints import (
     RefusalFacts,
     closest_matches,
@@ -38,9 +39,10 @@ def fits_question(
     """True when chosen answers the question of facts: retrieved is
     ANSWERED, chosen exists and its re-scored score meets min_score, the
     question has no unclear negation, chosen's [NOT] EXISTS does not
-    contradict its negation (answer_exists, ANT-127) and chosen covers it
+    contradict its negation (answer_exists, ANT-127), chosen covers it
     (covers_question; an EXISTS the question names may meet a negated
-    comparison).
+    comparison) and a "per <group>" question is not answered by one
+    ungrouped number (answer_groups.drops_grouping, ANT-130).
 
     Raises ProcessingError if retrieved is not an Answer or facts is not
     RefusalFacts; AnswerError as covers_question does.
@@ -55,6 +57,7 @@ def fits_question(
         and covers_question(
             chosen, facts.hints, facts.values, exists_named=facts.exists == NAMED
         )
+        and not drops_grouping(chosen.version, facts.groups)
     )
 
 
