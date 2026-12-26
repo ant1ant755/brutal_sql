@@ -27,7 +27,10 @@ group right after "by", "per", "across", "each", "for each", "for every"
 or "in each", as one whole phrase (ratio_group_words.py): "by order date"
 names orders.ordered_at, never the orders key. The aggregate must be named
 outside the clause that phrase opens: the "customer" of "by country of the
-customer" is no count of customers. Nothing is guessed.
+customer" is no count of customers. Nothing is guessed. A phrase ending in
+"date" groups a date column by its day (by_day, ratio_day.py). A filter
+the share would drop on a bare name the mirror fix opened ("by name in
+sales") is refused (ratio_filters.py).
 A question that names another table ("percentage of
 orders with a complaint by customer") asks for a part of a whole, so it
 gets no share. AVG, MIN and MAX have no share. The groups must split the
@@ -44,6 +47,8 @@ from brutal_sql.graph import Graph
 from brutal_sql.runtime.hints import Hint
 from brutal_sql.runtime.operators.compare_columns import keeps_every_row
 from brutal_sql.runtime.operators.group_sizes import group_by_items, is_primary_key
+from brutal_sql.runtime.operators.ratio_day import groups_by_day
+from brutal_sql.runtime.operators.ratio_filters import drops_mirror_opened_filter
 from brutal_sql.runtime.operators.ratio_group_words import names_share
 from brutal_sql.runtime.operators.ratio_joins import splits_measure_rows
 from brutal_sql.runtime.operators.ratio_words import (
@@ -87,6 +92,7 @@ class ShareOfTotal:
     measure: OutputItem
     index: int
     group: OutputItem
+    by_day: bool = False
 
 
 def choose_part_of_whole(
@@ -165,11 +171,24 @@ def choose_share(
         return None
     if not splits_rows(graph, candidate, measure, group):
         return None
-    if names_another_table(graph, hint, question, (measure, group)):
+    if not asks_for_share(graph, hint, question, (measure, group)):
         return None
-    if not names_share(graph, question, measure, group):
-        return None
-    return ShareOfTotal(measure, candidate.output_columns.index(measure.name), group)
+    index = candidate.output_columns.index(measure.name)
+    return ShareOfTotal(measure, index, group, groups_by_day(graph, question, group))
+
+
+def asks_for_share(
+    graph: Graph, hint: Hint, question: str, used: tuple[OutputItem, OutputItem]
+) -> bool:
+    """Return True if question asks for the share of used (aggregate, group)
+    only: no other table, no filter dropped on a name the mirror fix opened
+    (ratio_filters.py), and the group and aggregate named as
+    ratio_group_words.names_share says."""
+    return (
+        not names_another_table(graph, hint, question, used)
+        and not drops_mirror_opened_filter(graph, question, used[1])
+        and names_share(graph, question, *used)
+    )
 
 
 def is_shareable(item: OutputItem) -> bool:
