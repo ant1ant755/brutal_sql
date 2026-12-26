@@ -157,21 +157,28 @@ def covers_values(version: Version, values: Sequence[Value]) -> bool:
 
 
 def covers_question(
-    chosen: ChosenVersion | None, hints: Sequence[Hint], values: Sequence[Value]
+    chosen: ChosenVersion | None,
+    hints: Sequence[Hint],
+    values: Sequence[Value],
+    *,
+    exists_named: bool = False,
 ) -> bool:
     """True when there is a chosen version, it covers both the hints
     (covers_hints) and the numbers (covers_values) of the question, and no
     negated comparison meets an [NOT] EXISTS (negation_meets_exists).
 
-    None gives False. Raises AnswerError as those do, and if chosen is
-    neither None nor a ChosenVersion.
+    exists_named says the question names every [NOT] EXISTS of the version
+    with its polarity ("orders with no complaints and total amount no more
+    than 7", answer_exists.NAMED, ANT-127): then a negated comparison may
+    meet it. None gives False. Raises AnswerError as those do, and if
+    chosen is neither None nor a ChosenVersion.
     """
     if chosen is None:
         return False
     if not isinstance(chosen, ChosenVersion):
         raise AnswerError("covers_question needs a ChosenVersion or None")
     version = chosen.version
-    if negation_meets_exists(version, hints):
+    if not exists_named and negation_meets_exists(version, hints):
         return False
     return covers_hints(version, hints) and covers_values(version, values)
 

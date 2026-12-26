@@ -22,6 +22,7 @@ from brutal_sql.flow.answer_model import (
 from brutal_sql.flow.fallback import Fallback, ask_fallback
 from brutal_sql.flow.prepared_schema import PreparedSchema
 from brutal_sql.runtime.answer import AnswerError, ChosenVersion, covers_question
+from brutal_sql.runtime.answer_exists import CONTRADICTS, NAMED
 from brutal_sql.runtime.answer_hints import (
     RefusalFacts,
     closest_matches,
@@ -36,7 +37,10 @@ def fits_question(
 ) -> bool:
     """True when chosen answers the question of facts: retrieved is
     ANSWERED, chosen exists and its re-scored score meets min_score, the
-    question has no unclear negation and chosen covers it (covers_question).
+    question has no unclear negation, chosen's [NOT] EXISTS does not
+    contradict its negation (answer_exists, ANT-127) and chosen covers it
+    (covers_question; an EXISTS the question names may meet a negated
+    comparison).
 
     Raises ProcessingError if retrieved is not an Answer or facts is not
     RefusalFacts; AnswerError as covers_question does.
@@ -47,7 +51,10 @@ def fits_question(
         and chosen is not None
         and chosen.score >= facts.min_score
         and not facts.unclear
-        and covers_question(chosen, facts.hints, facts.values)
+        and facts.exists != CONTRADICTS
+        and covers_question(
+            chosen, facts.hints, facts.values, exists_named=facts.exists == NAMED
+        )
     )
 
 

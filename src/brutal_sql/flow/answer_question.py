@@ -29,6 +29,7 @@ from brutal_sql.flow.answer_model import (
     CANNOT_ANSWER,
     Answer,
 )
+from brutal_sql.flow.answer_operate import choose_fitting, log_choice, require_limits
 from brutal_sql.flow.answer_refusal import fits_question, refuse_question
 from brutal_sql.flow.fallback import Fallback, require_fallback
 from brutal_sql.flow.prepared_schema import (
@@ -41,7 +42,6 @@ from brutal_sql.runtime.answer import (
     AnswerError,
     ChosenVersion,
     ScoredVersion,
-    choose_version,
     score_versions,
 )
 from brutal_sql.runtime.answer_hints import RefusalFacts
@@ -163,15 +163,15 @@ def answer_with_operators(
     PipelineLimits, a fallback that is not a Fallback or fails, and a
     question the operators or the encoder cannot handle.
     """
-    _require_limits(limits)
+    require_limits(limits)
     fallback = require_fallback(fallback)
     plain, unclear = _plain_question(prepared, question)
     retrieved = answer(prepared, plain, k, min_score=min_score)
     facts, chosen = _operate(prepared, plain, retrieved, limits, (unclear, min_score))
     if fits_question(retrieved, chosen, facts):
-        _log_choice(prepared.schema, chosen, len(facts.scored), ANSWERED)
+        log_choice(prepared.schema, chosen, len(facts.scored), ANSWERED)
         return Answer(ANSWERED, retrieved.matches, chosen, tuple(facts.scored))
-    _log_choice(prepared.schema, None, len(facts.scored), CANNOT_ANSWER)
+    log_choice(prepared.schema, None, len(facts.scored), CANNOT_ANSWER)
     return refuse_question(prepared, question, retrieved, facts, fallback)
 
 
@@ -182,21 +182,22 @@ def _operate(
     limits: PipelineLimits | None,
     judged: tuple[bool, float],
 ) -> tuple[RefusalFacts, ChosenVersion | None]:
-    """Run the operators on the retrieved matches and choose a version;
+    """Run the operators on the retrieved matches and choose a version, the
+    best one whose [NOT] EXISTS fits the question's negation (ANT-127);
     return what refusal_reason reads and the chosen version. judged is
     (whether the question has an unclear negation, min_score)."""
     hints = read_hints(question)
     try:
         values = extract_values(question, prepared.graph, hints)
         scored = _scored_versions(prepared, question, hints, values, retrieved, limits)
-        chosen = choose_version(scored)
+        scored, chosen, exists = choose_fitting(prepared, question, scored)
     except OPERATOR_ERRORS as error:
         raise ProcessingError(
             f"cannot apply the operators on schema {prepared.schema!r}: {error}"
         ) from error
     unclear, min_score = judged
     facts = RefusalFacts(
-        retrieved.best_score, min_score, scored, hints, values, unclear
+        retrieved.best_score, min_score, scored, hints, values, unclear, exists
     )
     return facts, chosen
 
@@ -232,30 +233,6 @@ def _scored_versions(
     )
 
 
-def _log_choice(
-    schema: str, chosen: ChosenVersion | None, count: int, status: str
-) -> None:
-    """Log the chosen version's operators and score (no question or value)."""
-    if chosen is None:
-        logger.info("Schema %r: no version chosen, status %s", schema, status)
-        return
-    logger.info(
-        "Schema %r: chose a version with operators %s from %d, score %.4f",
-        schema,
-        list(chosen.version.operators),
-        count,
-        chosen.score,
-    )
-
-
-def _require_limits(limits: object) -> None:
-    """Raise ProcessingError unless limits is None or PipelineLimits."""
-    if limits is not None and not isinstance(limits, PipelineLimits):
-        raise ProcessingError(
-            f"limits must be PipelineLimits, got {type(limits).__name__}"
-        )
-
-
 def answer_question(
     settings: ConnectionSettings,
     schema: str,
@@ -284,7 +261,7 @@ def answer_question(
         check_min_score(min_score)
     except EmbeddingError as error:
         raise ProcessingError(f"cannot answer: {error}") from error
-    _require_limits(limits)
+    require_limits(limits)
     fallback = require_fallback(fallback)
     prepared = prepare_schema(
         settings,

@@ -36,6 +36,10 @@ from brutal_sql.runtime.operators.where_columns import (
     mention_names,
     nearest_mention,
 )
+from brutal_sql.runtime.operators.where_guards import (
+    is_count_aggregate,
+    names_a_group,
+)
 from brutal_sql.sentences.roles import readable_name
 
 DATE_WORDING = re.compile(
@@ -100,7 +104,8 @@ def named_aggregate(
     """Return the COUNT or AGG column the question names for the hint.
 
     An aggregate named right after "by" ("top 3 customer by number of
-    orders") is taken. Otherwise it is the one named nearest the hint, but
+    orders") is taken. A COUNT is taken only when the question names one of
+    its groups (names_its_group). Otherwise it is the one named nearest the hint, but
     None when any other table or measure of the graph is named nearer: on a
     count of customers per order, "customer with the most orders" asks for
     orders, which the candidate does not count.
@@ -108,14 +113,30 @@ def named_aggregate(
     aggregates = [item for item in items if item.is_aggregate]
     by_aggregate = [item for item in aggregates if is_named_after_by(question, item)]
     if by_aggregate:
-        return nearest_item(by_aggregate, hint_words, question, named_only=True)
+        best = nearest_item(by_aggregate, hint_words, question, named_only=True)
+        return best if names_its_group(question, best, items) else None
     best = nearest_item(aggregates, hint_words, question, named_only=True)
     if best is None or is_ranked_by_another(graph, question, best):
+        return None
+    if not names_its_group(question, best, items):
         return None
     span = words_span(hint_words)
     distance = nearest_mention(question, mention_names(best), span)
     elsewhere = nearest_mention(question, other_names(graph, best), span)
     return None if elsewhere < distance else best
+
+
+def names_its_group(
+    question: str | None, item: OutputItem | None, items: Sequence[OutputItem]
+) -> bool:
+    """Return True unless item is a grouped COUNT whose group the question
+    does not name, itself or by its table (where_guards.names_a_group,
+    ANT-127): "top 3 customers by number of orders" never ranks orders
+    counted per ordered_at, while "the customer with the most orders" ranks
+    them per customer name."""
+    if question is None or item is None or not is_count_aggregate(item):
+        return True
+    return names_a_group(question, item, items, by_table=True)
 
 
 def is_ranked_by_another(graph: Graph, question: str | None, item: OutputItem) -> bool:
