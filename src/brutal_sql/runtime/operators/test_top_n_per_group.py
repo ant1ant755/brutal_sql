@@ -38,8 +38,8 @@ def test_latest_2_orders_per_customer_ranks_within_each_customer() -> None:
         "SELECT * FROM (",
         'SELECT "orders"."id", "orders"."customer_id", "orders"."ordered_at", '
         '"orders"."total_amount", ROW_NUMBER() OVER (PARTITION BY '
-        '"orders"."customer_id" ORDER BY "orders"."ordered_at" DESC NULLS LAST) '
-        'AS "rn"',
+        '"orders"."customer_id" ORDER BY "orders"."ordered_at" DESC NULLS LAST, '
+        '"orders"."id" ASC) AS "rn"',
         'FROM "shop"."orders" AS "orders"',
         ') AS "ranked"',
         'WHERE "ranked"."rn" {op1} {value1}',

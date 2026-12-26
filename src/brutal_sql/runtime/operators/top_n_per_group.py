@@ -25,7 +25,10 @@ optionally "question", the text it came from. The hint gives:
 
 The sort column is chosen as for ORDER BY / LIMIT (order_columns.py). The
 question's "ties" or "including ties" picks RANK instead of ROW_NUMBER, so
-rows tied on the N-th place are all kept.
+rows tied on the N-th place are all kept. ROW_NUMBER breaks ties by the
+selected primary keys, ASC (rank_rules.tie_break_keys), so tied rows always
+get the same places. The operator does not apply when the partition can be
+NULL or the sort column is shared by a whole group (rank_rules, ANT-130).
 
 applies_to never raises on what the question gave: a bad direction, n or
 partition, or a question that is not a string, only means the operator does
@@ -51,6 +54,11 @@ from brutal_sql.runtime.operators.partition_columns import (
     PartitionColumn,
     choose_partition,
 )
+from brutal_sql.runtime.operators.rank_rules import (
+    partition_may_be_null,
+    sorts_by_group_column,
+    tie_break_keys,
+)
 from brutal_sql.runtime.operators.ranking_sql import (
     RANK,
     RANK_COLUMN,
@@ -58,7 +66,7 @@ from brutal_sql.runtime.operators.ranking_sql import (
     rank_slot,
     rank_within_groups,
 )
-from brutal_sql.runtime.operators.select_items import OutputItem
+from brutal_sql.runtime.operators.select_items import OutputItem, output_items
 from brutal_sql.runtime.operators.sql_clauses import (
     BIGINT_MAX,
     DIRECTIONS,
@@ -92,6 +100,7 @@ class TopNPerGroup:
     direction: str
     n: int
     function: str
+    tie_breaks: tuple[str, ...] = ()
 
 
 class TopNPerGroupOperator(Operator):
@@ -151,10 +160,16 @@ class TopNPerGroupOperator(Operator):
         )
         if partition is None or item is None or item.name == partition.item.name:
             return None
-        if is_one_row_per_group(self._graph, candidate, partition.item):
+        if not groups_are_sound(self._graph, candidate, partition.item, item):
             return None
         function = rank_function(request.question)
-        return TopNPerGroup(partition, item, request.direction, request.n, function)
+        keys = ()
+        if function != RANK:
+            items = output_items(self._graph, candidate)
+            keys = tie_break_keys(self._graph, items, (partition.item, item))
+        return TopNPerGroup(
+            partition, item, request.direction, request.n, function, keys
+        )
 
 
 def ranked_sql(candidate: Candidate, ranking: TopNPerGroup, slot: ValueSlot) -> str:
@@ -166,7 +181,21 @@ def ranked_sql(candidate: Candidate, ranking: TopNPerGroup, slot: ValueSlot) -> 
         ranking.item.expression,
         ranking.direction,
         slot,
+        tie_breaks=ranking.tie_breaks,
     )
+
+
+def groups_are_sound(
+    graph: Graph, candidate: Candidate, partition: OutputItem, item: OutputItem
+) -> bool:
+    """Return True if the groups hold more than one row, the partition is
+    never NULL, and the sort column is not shared by a whole group
+    (rank_rules)."""
+    if is_one_row_per_group(graph, candidate, partition):
+        return False
+    if partition_may_be_null(graph, candidate.sql_template, partition):
+        return False
+    return not sorts_by_group_column(graph, partition, item)
 
 
 def can_rank(candidate: Candidate) -> bool:

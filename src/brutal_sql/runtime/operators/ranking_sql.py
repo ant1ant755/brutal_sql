@@ -11,6 +11,10 @@ its group, and only the first N places are kept:
     ) AS "ranked"
     WHERE "ranked"."rn" {op1} {value1}
 
+With ROW_NUMBER the caller passes tie-breaks (the selected primary keys),
+written after the order expression, each ASC, so tied rows always get the
+same places (ANT-130).
+
 N is never written into the SQL: "rn" is compared through a value slot,
 {opN} {valueN}, whose only operator is "<=" and whose value is bound as a
 query parameter (candidates/filling.py). The rank function and direction
@@ -65,28 +69,34 @@ def rank_within_groups(
     order_expression: str,
     direction: str,
     slot: ValueSlot,
+    *,
+    tie_breaks: tuple[str, ...] = (),
 ) -> str:
     """Return sql ranked within partition_expression, cut at the slot's value.
 
+    tie_breaks are written after the order expression, each ASC, so rows
+    tied on it always get the same places (ANT-130).
+
     Raises OperatorError if function is not ROW_NUMBER or RANK, direction is
-    not ASC or DESC, an expression is blank, slot is not a rank slot, or sql
-    is not a plain SELECT with no ordering.
+    not ASC or DESC, an expression or tie-break is blank or tie_breaks is not
+    a tuple, slot is not a rank slot, or sql is not a plain SELECT with no
+    ordering.
     """
     direction = require_direction(direction)
     if function not in RANK_FUNCTIONS:
         raise OperatorError(f"function must be one of {RANK_FUNCTIONS}")
-    _require_expressions(partition_expression, order_expression)
+    _require_expressions(partition_expression, order_expression, tie_breaks)
     if not isinstance(slot, ValueSlot) or slot.column != rank_slot(1).column:
         raise OperatorError("slot must be a rank slot made by rank_slot")
     if not is_plain_select(sql) or has_ordering(sql):
         raise OperatorError("only a plain SELECT with no ordering can be ranked")
+    keys = "".join(f", {key} ASC" for key in tie_breaks)
+    order = f"{order_expression} {direction} NULLS LAST{keys}"
     window = (
         f"{function}() OVER (PARTITION BY {partition_expression} "
-        f"ORDER BY {order_expression} {direction} NULLS LAST) "
-        f'AS "{RANK_COLUMN}"'
+        f'ORDER BY {order}) AS "{RANK_COLUMN}"'
     )
-    first_line, rest = (sql.split("\n", 1) + [""])[:2]
-    inner = f"{first_line}, {window}" + (f"\n{rest}" if rest else "")
+    inner = _with_window(sql, window)
     condition = f"{slot.operator_placeholder} {slot.value_placeholder}"
     return (
         f'SELECT * FROM (\n{inner}\n) AS "{RANKED}"\n'
@@ -94,7 +104,18 @@ def rank_within_groups(
     )
 
 
-def _require_expressions(*expressions: object) -> None:
-    """Raise OperatorError unless every expression is a non-blank string."""
-    if not all(isinstance(e, str) and e.strip() for e in expressions):
-        raise OperatorError("partition and order expressions must be non-blank")
+def _with_window(sql: str, window: str) -> str:
+    """Return sql with window added as the last item of its SELECT line."""
+    first_line, rest = (sql.split("\n", 1) + [""])[:2]
+    return f"{first_line}, {window}" + (f"\n{rest}" if rest else "")
+
+
+def _require_expressions(partition: object, order: object, keys: object) -> None:
+    """Raise OperatorError unless keys is a tuple and the partition, order
+    and every key are non-blank strings."""
+    if not isinstance(keys, tuple):
+        raise OperatorError("tie_breaks must be a tuple of expressions")
+    if not all(isinstance(e, str) and e.strip() for e in (partition, order, *keys)):
+        raise OperatorError(
+            "partition, order and tie-break expressions must be non-blank"
+        )
