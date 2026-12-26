@@ -64,3 +64,19 @@ def test_pair_since_leaves_numbers_and_paired_values() -> None:
 def test_table_word_of_a_verb(word: str, expected: str | None) -> None:
     assert table_word_of(word, TABLES) == expected
     assert is_table_word(word, TABLES) is (expected is not None)
+
+
+@pytest.mark.parametrize(
+    "word", ["produced", "shipped", "employed", "supplied", "managed", "played"]
+)
+def test_an_ordinary_verb_is_no_table_word(word: str) -> None:
+    """Only VERB_TABLE_WORDS stand for a table word they do not spell out:
+    "produced" is no product, "shipped" no shipper."""
+    tables = frozenset({"product", "shipper", "employee", "supplier", "manager"})
+    assert table_word_of(word, tables | {"player", "complaint"}) is None
+    assert not is_table_word(word, tables)
+
+
+def test_complained_needs_a_complaint_table() -> None:
+    assert table_word_of("complained", frozenset({"complaint"})) == "complaint"
+    assert table_word_of("complained", frozenset({"order"})) is None

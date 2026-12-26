@@ -23,6 +23,8 @@ from brutal_sql.runtime.answer_exists import (
 from brutal_sql.runtime.operators.sql_clauses import has_group_by
 from brutal_sql.runtime.pipeline_model import PipelineLimits
 
+# Logged as answer_question: these helpers log its choices, and the existing
+# log tests listen on that logger's name.
 logger = logging.getLogger("brutal_sql.flow.answer_question")
 
 

@@ -16,9 +16,9 @@ checks then refuse filters that would answer another question:
 * A year after a bare word ("orders over 2024") on a column the question
   does not name: it may be a year, so it is refused, while "orders with
   total amount over 2024" filters total_amount.
-* A bare number with no comparison and no money sign ("order 10") on a
-  measure the question does not name (ANT-127): it names a row, not an
-  amount.
+* A bare number with no comparison and no money sign right after a table
+  name ("order 10") on a measure the question does not name (ANT-127): it
+  names a row, not an amount. "orders worth 7" stays an amount.
 """
 
 import re
@@ -45,6 +45,9 @@ from brutal_sql.runtime.value_comparisons import is_bare_year
 from brutal_sql.runtime.value_model import Value, ValueKind
 from brutal_sql.sentences.roles import readable_name
 
+WORD_BEFORE = re.compile(r"([^\W\d_]+)\s+$")
+"""The word right before a value, only spaces between."""
+
 
 def may_filter(
     candidate: Candidate,
@@ -67,23 +70,34 @@ def may_filter(
         return True
     if is_count_aggregate(item) and not names_a_group(question, item, items):
         return False
-    if is_bare_year(value) or is_bare_amount(question, item, value):
+    if is_bare_year(value) or is_bare_amount(question, item, value, items):
         names = mention_names(item)
         return nearest_mention(question, names, value_span(value)) < FAR
     return True
 
 
-def is_bare_amount(question: str, item: OutputItem, value: Value) -> bool:
+def is_bare_amount(
+    question: str, item: OutputItem, value: Value, items: Sequence[OutputItem] = ()
+) -> bool:
     """Return True if value is a number with no comparison and no money
-    sign, for a plain measure column (ANT-127): "order 10" names an order,
-    not a total amount of 10, so such a number filters only a column the
-    question names ("orders with quantity 2"). "$7 orders" and "7.50
-    orders" are money and stay."""
+    sign, right after a word of the name of a table of item or items
+    ("order" of order_items too), for a plain
+    measure column (ANT-127): "order 10" names an order, not a total amount
+    of 10, so such a number filters only a column the question names.
+    "orders worth 7", "products priced 4", "$7 orders" and "7.50 orders"
+    are amounts and stay."""
     if value.kind is not ValueKind.NUMBER or value.comparison is not None:
         return False
-    if item.is_aggregate or is_count_item(item):
+    if item.is_aggregate or is_count_item(item) or is_money(question, value):
         return False
-    return not is_money(question, value)
+    word = WORD_BEFORE.search(question[: value.words.start])
+    if word is None:
+        return False
+    tables = {other.column.table for other in (item, *items)}
+    names = {
+        singular(part) for table in tables for part in readable_name(table).split()
+    }
+    return singular(word.group(1)) in names
 
 
 def is_count_aggregate(item: OutputItem) -> bool:

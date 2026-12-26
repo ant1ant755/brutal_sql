@@ -193,9 +193,8 @@ def test_customer_counts_stay_refused_on_the_ungrouped_candidate(
 ) -> None:
     """Retrieval ranks the ungrouped g2 count ("customer, with orders placed
     if any, number of orders") first and no count grouped per customer is
-    retrieved, and WHERE never filters an ungrouped COUNT, so these stay
-    refused. "customers with orders more than 1" and similar phrasings are
-    pinned as refused by ANT-126 (test_answer_ant126_postgres)."""
+    retrieved; WHERE never filters an ungrouped COUNT, so these stay
+    refused."""
     result = answer(prepared, question)
     assert result.status == CANNOT_ANSWER, question
     assert result.versions[0].version.base.candidate.candidate_id.endswith(
@@ -221,3 +220,31 @@ def test_no_version_that_fits_the_negation_is_refused(
     result = answer(prepared, question)
     assert_refused(result, question)
     assert "[NOT] EXISTS fits the negation" in result.reason
+
+
+@pytest.mark.parametrize(
+    ("question", "column", "sql"),
+    [
+        ("orders worth 7", "orders.id", ORDERS + "o.total_amount = 7"),
+        ("orders totalling 7", "orders.id", ORDERS + "o.total_amount = 7"),
+        ("orders costing 7", "orders.id", ORDERS + "o.total_amount = 7"),
+        (
+            "products priced 4",
+            "products.id",
+            f"SELECT p.id FROM {S}.products p WHERE p.unit_price = 4",
+        ),
+    ],
+)
+def test_a_number_after_a_measure_verb_still_filters_the_amount(
+    prepared: PreparedSchema,  # noqa: F811
+    joins_shop_schema: ConnectionSettings,
+    question: str,
+    column: str,
+    sql: str,
+) -> None:
+    """Review round 1: only a number right after a table name ("order 10")
+    is no amount; these keep main's right rows."""
+    result = answer(prepared, question)
+    assert result.status == ANSWERED, question
+    expected = by_hand(joins_shop_schema, sql)
+    assert sorted(set(column_of(joins_shop_schema, result, column))) == expected

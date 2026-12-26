@@ -43,10 +43,20 @@ def test_a_bare_number_on_an_unnamed_measure_is_not_filtered(question: str) -> N
         "orders with total amount 7",
         "orders with total amount more than 7",
         "orders over 7",
+        "orders worth 7",
+        "orders totalling 7",
+        "orders costing 7",
+        "orders valued at 7",
     ],
 )
 def test_money_a_named_column_or_a_comparison_is_filtered(question: str) -> None:
     assert applies(FULL_ORDERS, question)
+
+
+def test_a_number_after_a_measure_verb_is_no_bare_amount() -> None:
+    for question in ("orders worth 7", "orders costing 7", "products priced 4"):
+        item, value = measure_and_value(question)
+        assert not is_bare_amount(question, item, value), question
 
 
 def test_is_bare_amount_needs_a_plain_number() -> None:
