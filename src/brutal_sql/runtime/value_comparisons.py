@@ -7,6 +7,7 @@ between them:
     "more than 3 orders"   -> 3 with ">"
     "after March 2024"     -> [2024-03-01, 2024-04-01) with ">"
     "between 10 and 20"    -> 10 with ">=", 20 with "<="
+    "since January 2026"   -> [2026-01-01, 2026-02-01) with ">=" (pair_since)
 
 BETWEEN needs two values of the same kind joined by "and"; otherwise
 neither is paired.
@@ -60,6 +61,8 @@ BARE_WORD = re.compile(
     re.IGNORECASE,
 )
 """A bare comparison word right at the end of the text."""
+SINCE_WORD = re.compile(r"(?<!\w)(since)\s+$", re.IGNORECASE)
+""""since" right before a date: from its start on."""
 NEGATION = r"(?<!\w)(?:not|never|no|\w+n['\u2019]t)"
 NEGATION_RIGHT_BEFORE = re.compile(NEGATION + r"\s+$", re.IGNORECASE)
 NEGATION_NEARBY = re.compile(NEGATION + r"(?:\s+[\w'-]+){1,2}\s+$", re.IGNORECASE)
@@ -97,7 +100,7 @@ def pair_comparisons(
             continue
         for index in targets:
             paired[index] = paired[index].with_comparison(comparison, words)
-    return [pair_bare_comparison(question, value) for value in paired]
+    return [pair_since(question, pair_bare_comparison(question, v)) for v in paired]
 
 
 def pair_bare_comparison(question: str, value: Value) -> Value:
@@ -120,6 +123,23 @@ def pair_bare_comparison(question: str, value: Value) -> Value:
         return value
     words = MatchedWords(question[start : match.end(1)], start, match.end(1))
     return value.with_comparison(comparison, words)
+
+
+def pair_since(question: str, value: Value) -> Value:
+    """Return a date right after "since" paired with ">=" (ANT-127):
+    "since January 2026" is from 2026-01-01 on, not "in January 2026".
+
+    "since" is no hint word, so "time since previous order" keeps its
+    window reading. A value with a comparison, one that is no date, or one
+    with no "since" right before it is returned as it is.
+    """
+    if value.comparison is not None or value.kind is not ValueKind.DATE:
+        return value
+    match = SINCE_WORD.search(question[: value.words.start])
+    if match is None:
+        return value
+    words = MatchedWords(match.group(1), match.start(1), match.end(1))
+    return value.with_comparison(">=", words)
 
 
 def _bare_word(question: str, value: Value) -> re.Match[str] | None:

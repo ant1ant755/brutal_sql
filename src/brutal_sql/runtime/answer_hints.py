@@ -19,6 +19,7 @@ from brutal_sql.runtime.answer import (
     ScoredVersion,
     negation_meets_exists,
 )
+from brutal_sql.runtime.answer_exists import CONTRADICTS, FITS, NAMED
 from brutal_sql.runtime.answer_trail import Trail, build_trail
 from brutal_sql.runtime.hints import Hint, MatchedWords
 from brutal_sql.runtime.pipeline_model import AGG_FILL, Version
@@ -43,7 +44,9 @@ class RefusalFacts:
 
     best_score is the best retrieval score (None with no match); scored
     comes best first, as score_versions returns it; unclear is True when
-    the question has an unclear negation (values.plain_question).
+    the question has an unclear negation (values.plain_question); exists
+    is answer_exists.exists_fit of the best version: "fits", "named" (a
+    negated comparison may then meet its EXISTS) or "contradicts".
     """
 
     best_score: float | None
@@ -52,6 +55,7 @@ class RefusalFacts:
     hints: Sequence[Hint]
     values: Sequence[Value]
     unclear: bool = False
+    exists: str = FITS
 
 
 def closest_matches(
@@ -81,10 +85,12 @@ def refusal_reason(facts: RefusalFacts) -> str:
 
     The first cause that holds is named: retrieval below min_score, no
     runnable version, the best version below min_score after re-scoring,
-    an unclear negation, a negated comparison met by an EXISTS, an asked
-    phrase left unused, then a number left unused. "; closest: <sentence>"
-    follows when there is a version. Raises AnswerError if facts is not
-    RefusalFacts or none of these causes holds (the answer is no refusal).
+    an unclear negation, a negated comparison met by an EXISTS the
+    question does not name, an asked phrase left unused, a number left
+    unused, then an [NOT] EXISTS that contradicts the question's negation.
+    "; closest: <sentence>" follows when there is a version. Raises
+    AnswerError if facts is not RefusalFacts or none of these causes holds
+    (the answer is no refusal).
     """
     if not isinstance(facts, RefusalFacts):
         raise AnswerError("refusal_reason needs RefusalFacts")
@@ -118,7 +124,8 @@ def _question_cause(facts: RefusalFacts) -> str | None:
     version = facts.scored[0].version
     if facts.unclear:
         return "the question has a negation whose comparison is unclear"
-    if negation_meets_exists(version, facts.hints):
+    named = facts.exists == NAMED
+    if not named and negation_meets_exists(version, facts.hints):
         return "the closest version meets the negated comparison with EXISTS"
     phrases = unused_hint_words(version, facts.hints)
     if phrases:
@@ -127,6 +134,8 @@ def _question_cause(facts: RefusalFacts) -> str | None:
     if numbers:
         noun = "number" if len(numbers) == 1 else "numbers"
         return f"the closest version leaves the {noun} {_quoted(numbers)} unused"
+    if facts.exists == CONTRADICTS:
+        return "no version's [NOT] EXISTS fits the negation of the question"
     return None
 
 

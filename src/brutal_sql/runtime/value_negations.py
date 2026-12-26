@@ -13,7 +13,8 @@ complaints after January 2026", "products never ordered priced more than
 2". So a negation governs a comparison only when no table word of the graph
 comes between the two. A table word is any word of a table's name,
 singular or plural ("complaint", "complaints", "order", "items"), or one
-with "ed" ("ordered"). The words come from the graph's tables; derived and
+with "ed" ("ordered"), or a verb of VERB_TABLE_WORDS ("complained",
+ANT-127). The words come from the graph's tables; derived and
 mirror nodes do not count. Without a graph there are no table words, and
 every negation further back governs.
 
@@ -37,6 +38,11 @@ GOVERNING_NEGATION = re.compile(
 WORD = re.compile(r"[^\W\d_]+")
 VERB_ENDINGS = ("ed", "d")
 """Endings that make a table word a verb: "ordered" is "order" + "ed"."""
+VERB_TABLE_WORDS = {"complain": "complaint"}
+"""Verb stems that stand for a table word they do not spell out (ANT-127):
+"complained" is "complaint". Kept explicit, since a general "table word
+less one letter" rule turns "produced", "shipped" or "managed" into
+product, shipper or manager."""
 
 
 def is_unclear_comparison(
@@ -70,14 +76,29 @@ def governs_what_follows(text: str, tables: frozenset[str] = frozenset()) -> boo
 
 def is_table_word(word: str, tables: frozenset[str]) -> bool:
     """Return True if word, made singular, or without a verb ending, is one
-    of tables: "complaints" and "ordered" are, for "complaint" and "order"."""
+    of tables: "complaints" and "ordered" are, for "complaint" and "order".
+    So is a verb of VERB_TABLE_WORDS ("complained" for "complaint",
+    ANT-127; see table_word_of)."""
+    return table_word_of(word, tables) is not None
+
+
+def table_word_of(word: str, tables: frozenset[str]) -> str | None:
+    """Return the word of tables that word stands for, or None: "complaints"
+    gives "complaint", "ordered" gives "order", "complained" gives
+    "complaint" (VERB_TABLE_WORDS). "placed", "priced", "orderly",
+    "produced" and "shipped" give None (no such table word)."""
     lowered = word.lower()
     if _singular(lowered) in tables:
-        return True
-    return any(
-        lowered.endswith(ending) and lowered[: -len(ending)] in tables
-        for ending in VERB_ENDINGS
-    )
+        return _singular(lowered)
+    for ending in VERB_ENDINGS:
+        if not lowered.endswith(ending):
+            continue
+        stem = lowered[: -len(ending)]
+        if stem in tables:
+            return stem
+        if VERB_TABLE_WORDS.get(stem) in tables:
+            return VERB_TABLE_WORDS[stem]
+    return None
 
 
 def table_words(graph: Graph | None) -> frozenset[str]:
