@@ -42,6 +42,13 @@ REFUSED_QUESTIONS = [
     "orders placed more than 5 days after the previous holiday",
     "orders more than 2.5 days after the previous order",
     "orders within 2 days of the previous order",
+    "orders of customers from DE at least 2 days after their previous order per "
+    "customer",
+    "orders of customers from UK placed more than 30 days after their previous "
+    "order per customer",
+    "orders from UK more than 30 days after the previous order",
+    "orders of customer Carol at least 2 days after their previous order per "
+    "customer",
 ]
 
 
@@ -95,3 +102,11 @@ def test_a_phrase_that_is_not_the_form_is_refused(
     prepared: PreparedSchema, question: str
 ) -> None:
     assert answer(prepared, question).status != ANSWERED
+
+
+def test_a_connector_after_previous_keeps_the_per_customer_gap(
+    prepared: PreparedSchema,
+) -> None:
+    result = answer(prepared, "orders with time since previous for each customer")
+    assert result.status == ANSWERED
+    assert 'PARTITION BY "orders"."customer_id"' in result.chosen.query.sql

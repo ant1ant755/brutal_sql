@@ -13,10 +13,10 @@ from brutal_sql.runtime.operators.test_window import shop_graph
 from brutal_sql.runtime.operators.window_day_gap import (
     day_gap_form,
     day_gap_slot,
+    has_only_form_words,
     is_whole_day_count,
-    names_another_table,
 )
-from brutal_sql.runtime.operators.window_words import word_follows
+from brutal_sql.runtime.operators.window_words import content_word_follows
 from brutal_sql.runtime.value_model import DateRange, Value, ValueKind
 
 GRAPH = shop_graph()
@@ -160,25 +160,63 @@ def test_the_day_gap_slot_refuses_other_comparisons(comparison: object) -> None:
         day_gap_slot(1, comparison)  # type: ignore[arg-type]
 
 
-def test_another_table_named_outside_the_hint_is_found() -> None:
-    question = "orders placed more than 3 days after the previous complaint"
-    hint = window_hint(question)
-    assert names_another_table(GRAPH, question, hint, "complaints")
-    own = "complaints more than 3 days after the previous complaint"
-    assert not names_another_table(GRAPH, own, window_hint(own), "complaints")
+def only_form_words(question: str, table: str) -> bool:
+    """Return has_only_form_words for the question's first value's form."""
+    form = day_gap_form(question, first_value(question))
+    assert form is not None
+    return has_only_form_words(question, window_hint(question), form, table)
 
 
-def test_a_name_inside_the_row_tables_own_name_does_not_count() -> None:
-    question = "order items more than 3 days after the previous order item"
-    assert not names_another_table(
-        GRAPH, question, window_hint(question), "order_items"
-    )
-    assert names_another_table(GRAPH, question, window_hint(question), "orders")
+@pytest.mark.parametrize(
+    ("question", "table"),
+    [
+        ("orders placed more than 3 days after the previous order", "orders"),
+        ("show all orders with at least 3 days since the previous order", "orders"),
+        ("complaints more than 3 days after the previous complaint", "complaints"),
+        ("orders more than 3 days after their previous order per customer", "orders"),
+        (
+            "orders more than 3 days after their previous order for each customer",
+            "orders",
+        ),
+        ("order items more than 3 days after the previous order item", "order_items"),
+    ],
+)
+def test_only_the_form_the_hint_and_the_row_table_is_left(
+    question: str, table: str
+) -> None:
+    assert only_form_words(question, table)
 
 
-def test_the_partition_words_of_the_hint_are_not_another_table() -> None:
-    question = "orders more than 3 days after their previous order per customer"
-    assert not names_another_table(GRAPH, question, window_hint(question), "orders")
+@pytest.mark.parametrize(
+    ("question", "table"),
+    [
+        ("orders placed more than 3 days after the previous complaint", "complaints"),
+        (
+            "orders of customers from DE at least 2 days after their previous order "
+            "per customer",
+            "orders",
+        ),
+        (
+            "orders of customer Carol at least 2 days after their previous order per "
+            "customer",
+            "orders",
+        ),
+        ("orders from UK more than 3 days after the previous order", "orders"),
+        ("order items more than 3 days after the previous order item", "orders"),
+        (
+            "orders with total amount more than 3 days after the previous order",
+            "orders",
+        ),
+        (
+            "customers who ordered more than 30 days after their previous order",
+            "orders",
+        ),
+    ],
+)
+def test_another_table_a_filter_or_a_measure_is_left_over(
+    question: str, table: str
+) -> None:
+    assert not only_form_words(question, table)
 
 
 @pytest.mark.parametrize(
@@ -186,10 +224,14 @@ def test_the_partition_words_of_the_hint_are_not_another_table() -> None:
     [
         ("previous holiday", True),
         ("previous Order", True),
+        ("previous purchase per customer", True),
         ("previous", False),
         ("previous, per customer", False),
         ("previous 3 orders", False),
+        ("previous for each customer", False),
+        ("previous and total amount", False),
+        ("previous per customer", False),
     ],
 )
-def test_word_follows_tells_a_word_from_the_end(question: str, follows: bool) -> None:
-    assert word_follows(question, len("previous")) is follows
+def test_content_word_follows_skips_connectors(question: str, follows: bool) -> None:
+    assert content_word_follows(question, len("previous")) is follows

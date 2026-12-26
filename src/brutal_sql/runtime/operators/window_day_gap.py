@@ -13,11 +13,13 @@ accepted:
     their | the  previous  <table>
 
 where N is a whole number above 0 and <table> (singular or plural) is the
-table the window runs over; no other table may be named outside the window
-hint's words ("orders placed more than 3 days after the previous complaint"
-is not about complaints), and no measure either ("change in total amount
-more than 30 days after the previous order" is not a plain gap, so it is
-refused rather than guessed). "their" also needs a partition ("per customer"):
+table the window runs over. Besides the form, the window hint's words
+(the partition, "per customer") and the row table's names, the question may
+hold only filler words ("placed", "show all"): another table ("orders placed
+more than 3 days after the previous complaint", "orders of customers from
+DE ..."), a measure or a filter word means the filter is refused, so no part
+of the question is silently dropped. "their" also needs a partition
+("per customer"):
 without one, nothing says whose previous row it is. Every other phrase ("no
 more than", "within 2 days of", "since previous order" with no article,
 "previous holiday", "3 days after ordered", "the customer's previous
@@ -34,13 +36,14 @@ from types import MappingProxyType
 from brutal_sql.graph import ColumnRole, Graph, TableColumn, ValueSlot, ValueType
 from brutal_sql.runtime.hints import Hint, MatchedWords
 from brutal_sql.runtime.operator import OperatorError
+from brutal_sql.runtime.operators.ratio_words import plural
 from brutal_sql.runtime.operators.where_columns import mention_spans
 from brutal_sql.runtime.operators.window_columns import WindowChoice, WindowRequest
 from brutal_sql.runtime.operators.window_sql import DAYS_COLUMN, PREVIOUS, WINDOWED
 from brutal_sql.runtime.operators.window_words import (
+    WORD,
     blank_words,
     kind_words,
-    names_a_measure,
     table_named_after,
     table_names,
 )
@@ -60,6 +63,42 @@ FORM_REST = re.compile(
 )
 """What follows N in the form, up to and including "previous"."""
 BLANK = re.compile(r"\s+")
+FILLER_WORDS = frozenset(
+    {
+        "placed",
+        "made",
+        "created",
+        "submitted",
+        "filed",
+        "logged",
+        "raised",
+        "happened",
+        "came",
+        "with",
+        "that",
+        "which",
+        "were",
+        "was",
+        "are",
+        "is",
+        "been",
+        "the",
+        "all",
+        "show",
+        "list",
+        "find",
+        "give",
+        "get",
+        "me",
+        "those",
+        "these",
+        "every",
+        "for",
+    }
+)
+"""The only words a day-gap question may hold besides the form, the window
+hint and the row table's names: "orders placed ...", "show all orders
+with ..."."""
 
 
 @dataclass(frozen=True)
@@ -126,29 +165,30 @@ def day_gap_fits(graph: Graph, request: WindowRequest, choice: WindowChoice) -> 
     named = table_named_after(graph, request.question, form.kind.end)
     if named != choice.row_table:
         return False
-    if names_another_table(graph, request.question, request.hint, named):
-        return False
-    if names_a_measure(graph, blank_words(request.question, request.hint.words)):
+    if not has_only_form_words(request.question, request.hint, form, named):
         return False
     return not form.their or choice.partition is not None
 
 
-def names_another_table(graph: Graph, question: str, hint: Hint, table: str) -> bool:
-    """Return True if question names a graph table other than table outside
-    the hint's words: "orders placed more than 3 days after the previous
-    complaint" asks about orders, so the complaints' gaps never answer it.
+def has_only_form_words(
+    question: str, hint: Hint, form: DayGapForm, table: str
+) -> bool:
+    """Return True if every word of question outside the hint's words, the
+    form's words and the names of table (singular or plural) is one of
+    FILLER_WORDS.
 
-    A name inside one of table's own names ("order" in "order items") does
-    not count.
+    "orders placed more than 3 days after the previous order" has only
+    "placed" left. "orders of customers from DE ...", "... after the previous
+    complaint" on complaints, or "change in total amount ..." keep words the
+    day gap does not answer (another table, a filter, a measure), so the
+    filter is refused rather than answering a part of the question.
     """
-    text = blank_words(question, hint.words)
-    own = mention_spans(text, table_names(table))
-    return any(
-        not any(start <= found[0] and found[1] <= end for start, end in own)
-        for node in graph.nodes
-        if node.name != table
-        for found in mention_spans(text, table_names(node.name))
-    )
+    text = blank_words(question, (*hint.words, *form.words)).lower()
+    names = table_names(table)
+    spans = mention_spans(text, list({*names, *(plural(name) for name in names)}))
+    words = [MatchedWords(text[start:end], start, end) for start, end in spans]
+    left = blank_words(text, words)
+    return all(word in FILLER_WORDS for word in WORD.findall(left))
 
 
 def day_gap_slot(number: int, comparison: str) -> ValueSlot:

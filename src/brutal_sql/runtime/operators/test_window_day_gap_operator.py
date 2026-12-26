@@ -161,6 +161,49 @@ def test_previous_followed_by_a_word_that_is_no_table_does_not_apply() -> None:
     assert OPERATOR.applies_to(ORDERS, plain_parameters(AFTER_THE))
 
 
+@pytest.mark.parametrize(
+    "question",
+    [
+        "orders with time since previous for each customer",
+        "orders with time since previous for every customer",
+        "orders with time since previous per customer",
+        "orders with time since previous, per customer",
+        "orders with time since previous",
+    ],
+)
+def test_a_connector_or_partition_after_previous_still_applies(question: str) -> None:
+    windowed = OPERATOR.apply(ORDERS, plain_parameters(question))
+    assert '"days_since_previous"' in windowed.sql_template
+
+
+def test_previous_holiday_refuses_with_or_without_the_number() -> None:
+    question = "orders placed more than 5 days after the previous holiday"
+    with_day_gap = day_gap_parameters(question)
+    with_value = plain_parameters(question)
+    with_value["value"] = with_day_gap[DAY_GAP]
+    for parameters in (with_day_gap, with_value, plain_parameters(question)):
+        assert not OPERATOR.applies_to(ORDERS, parameters)
+    purchase = "orders with time since previous purchase per customer"
+    assert not OPERATOR.applies_to(ORDERS, plain_parameters(purchase))
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "orders of customers from DE at least 2 days after their previous order "
+        "per customer",
+        "orders of customer Carol at least 2 days after their previous order per "
+        "customer",
+        "orders from UK more than 30 days after the previous order",
+        "orders with total amount more than 30 days after the previous order",
+    ],
+)
+def test_a_filter_or_another_table_beside_the_form_refuses_the_day_gap(
+    question: str,
+) -> None:
+    assert not OPERATOR.applies_to(ORDERS, day_gap_parameters(question))
+
+
 def test_previous_followed_by_another_table_does_not_filter_this_one() -> None:
     question = "complaints more than 20 days after the previous order"
     assert not OPERATOR.applies_to(COMPLAINTS, day_gap_parameters(question))
@@ -190,7 +233,7 @@ def test_the_form_must_end_at_the_hints_own_previous() -> None:
     assert not OPERATOR.applies_to(ORDERS, parameters)
     second = parameters["hint"].words[1]
     parameters["hint"] = dataclasses.replace(parameters["hint"], words=(second,))
-    assert OPERATOR.applies_to(ORDERS, parameters)
+    assert not OPERATOR.applies_to(ORDERS, parameters)  # "time since" is left
 
 
 def test_a_candidate_with_a_where_is_still_refused() -> None:
