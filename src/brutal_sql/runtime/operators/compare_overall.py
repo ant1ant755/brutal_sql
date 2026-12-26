@@ -22,10 +22,14 @@ they apply only when the candidate keeps every row of that table
 (compare_columns.keeps_every_row); elsewhere ORDER BY / LIMIT answers "the
 highest".
 
-It applies only to a plain, non-aggregation SELECT with no open value slot.
+It applies to a plain, non-aggregation SELECT with no open value slot.
 A column on the nullable side of a LEFT JOIN is not compared: that would
 turn the LEFT JOIN into an inner join. A mirror or derived node's column
 has no table of its own to compute the overall value from.
+
+On a grouped candidate, "= MAX" and "= MIN" compare a COUNT or AGG output
+with its extreme over the candidate's own groups, in HAVING
+(compare_grouped.py, ANT-124): "the customer with the most orders".
 
 No value is bound: the comparison and function are allowlisted constants,
 and every identifier comes from the graph. applies_to never raises on what
@@ -50,6 +54,10 @@ from brutal_sql.runtime.operators.compare_columns import (
     CompareRequest,
     choose_measure,
     keeps_every_row,
+)
+from brutal_sql.runtime.operators.compare_grouped import (
+    choose_grouped_item,
+    extreme_condition,
 )
 from brutal_sql.runtime.operators.overall_value import (
     AVERAGE,
@@ -107,10 +115,14 @@ class CompareOverallOperator(Operator):
                 f"operator {COMPARE_OVERALL!r} does not apply to "
                 f"{candidate.candidate_id!r}"
             )
+        sql = candidate.sql_template
+        if comparison.item.is_aggregate:
+            condition = extreme_condition(sql, comparison.item, comparison.function)
+            sql = add_condition(sql, "HAVING", condition)
+        else:
+            sql = add_condition(sql, "WHERE", self.condition(comparison))
         return Rewrite(
-            sql_template=add_condition(
-                candidate.sql_template, "WHERE", self.condition(comparison)
-            ),
+            sql_template=sql,
             slots=candidate.slots,
             value_slots=candidate.value_slots,
             phrase=compare_phrase(comparison),
@@ -122,7 +134,25 @@ class CompareOverallOperator(Operator):
         """Return the comparison for the candidate, or None if it does not apply."""
         require_operator_input(candidate, parameters)
         request = read_compare_request(parameters)
-        if request is None or not can_compare(candidate):
+        if request is None:
+            return None
+        if candidate.is_aggregation:
+            item = choose_grouped_item(self._graph, candidate, request)
+        else:
+            item = self.choose_plain_measure(candidate, request)
+        if item is None:
+            return None
+        return CompareOverall(item, request.comparison, request.function)
+
+    def choose_plain_measure(
+        self, candidate: Candidate, request: CompareRequest
+    ) -> OutputItem | None:
+        """Return the plain measure of a non-aggregation candidate to compare.
+
+        None when can_compare refuses the candidate, no measure fits, or
+        MAX / MIN would miss rows the candidate drops.
+        """
+        if not can_compare(candidate):
             return None
         measures = [
             item
@@ -136,7 +166,7 @@ class CompareOverallOperator(Operator):
             self._graph, candidate, item.column.table
         ):
             return None
-        return CompareOverall(item, request.comparison, request.function)
+        return item
 
     def condition(self, comparison: CompareOverall) -> str:
         """Return the SQL condition, e.g. "t"."c" > (SELECT AVG(...) ...)."""
