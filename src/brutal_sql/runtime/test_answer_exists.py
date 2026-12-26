@@ -18,6 +18,7 @@ from brutal_sql.runtime.answer_exists import (
     exists_filters,
     exists_fit,
     main_table,
+    main_tables,
     negated_tables,
     order_by_exists,
 )
@@ -189,3 +190,20 @@ def test_a_named_exists_may_meet_a_negated_comparison() -> None:
     with_items = choose_version([ScoredVersion(WITH_ITEMS, 0.5)])
     plain = read_hints("orders whose total amount is not more than 7")
     assert not covers_question(with_items, plain, [], exists_named=False)
+
+
+def test_main_tables_and_two_negations_need_two_not_exists() -> None:
+    joined = version("customer")
+    sql = joined.candidate.sql_template.replace(
+        'AS "customer"', 'AS "customer"\nJOIN "shop"."orders" AS "orders" ON TRUE'
+    )
+    assert main_tables(sql) == {"customer", "orders"}
+    assert main_tables(CUSTOMERS_NO_ITEMS.candidate.sql_template) == {"customer"}
+    question = "customers with no orders and no complaints"
+    assert negated_tables(question, GRAPH) == {"orders", "complaints"}
+    assert exists_fit(CUSTOMERS_NO_ORDERS, question, GRAPH) == CONTRADICTS
+    both = version(
+        "customer",
+        exists("orders", True) + exists("complaints", True).replace("\nWHERE", " AND"),
+    )
+    assert exists_fit(both, question, GRAPH) == NAMED

@@ -12,7 +12,15 @@ import logging
 from brutal_sql.errors import ProcessingError
 from brutal_sql.flow.prepared_schema import PreparedSchema
 from brutal_sql.runtime.answer import ChosenVersion, ScoredVersion, choose_version
-from brutal_sql.runtime.answer_exists import FITS, exists_fit, order_by_exists
+from brutal_sql.runtime.answer_exists import (
+    CONTRADICTS,
+    FITS,
+    NAMED,
+    exists_fit,
+    negated_tables,
+    order_by_exists,
+)
+from brutal_sql.runtime.operators.sql_clauses import has_group_by
 from brutal_sql.runtime.pipeline_model import PipelineLimits
 
 logger = logging.getLogger("brutal_sql.flow.answer_question")
@@ -23,12 +31,30 @@ def choose_fitting(
 ) -> tuple[list[ScoredVersion], ChosenVersion | None, str]:
     """Return scored with contradicting versions last (order_by_exists),
     the chosen (first) version, and its answer_exists.exists_fit (FITS when
-    there is none). Raises AnswerError as those do."""
+    there is none). When the question negates a table, a version chosen
+    over a better-scored one must be a safe promotion (is_safe_promotion),
+    else CONTRADICTS is returned, so the question is refused. Raises
+    AnswerError as those do."""
     ordered = order_by_exists(scored, question, prepared.graph)
     chosen = choose_version(ordered)
     if chosen is None:
         return ordered, None, FITS
-    return ordered, chosen, exists_fit(chosen.version, question, prepared.graph)
+    exists = exists_fit(chosen.version, question, prepared.graph)
+    promoted = ordered[0] is not scored[0]
+    negates = bool(negated_tables(question, prepared.graph))
+    if promoted and negates and not is_safe_promotion(chosen, exists):
+        exists = CONTRADICTS
+    return ordered, chosen, exists
+
+
+def is_safe_promotion(chosen: ChosenVersion, exists: str) -> bool:
+    """Return True if a version chosen over a better-scored contradicting
+    one may answer: its [NOT] EXISTS is NAMED by the question and it is no
+    aggregate over the whole table ("products with no orders" is never a
+    count of such products)."""
+    candidate = chosen.version.candidate
+    ungrouped = candidate.is_aggregation and not has_group_by(candidate.sql_template)
+    return exists == NAMED and not ungrouped
 
 
 def log_choice(

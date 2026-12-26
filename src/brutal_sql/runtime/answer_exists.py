@@ -6,11 +6,13 @@ no complaints", "orders without a complaint", "products never ordered",
 with a NOT EXISTS; a plain join of complaints and orders lists the very
 complaint rows the question excludes. exists_fit reads both sides:
 
-* CONTRADICTS: the question has an anti-join phrase and the version has
-  no NOT EXISTS; or the version has a positive EXISTS on a table the
+* CONTRADICTS: the question has more anti-join phrases (negated tables)
+  than the version has NOT EXISTS filters ("customers with no orders and
+  no complaints" needs two); or the version has a positive EXISTS on a table the
   question negates ("products without order items" answered with "who
   appears in order items"); or it has a NOT EXISTS on a table the question
-  names with no negation anywhere ("orders that have order items").
+  names with no negation anywhere ("orders that have order items"); or
+  it selects from or joins a table the question negates.
 * NAMED: the version has an EXISTS, and each one is named by the question
   with the same polarity: a NOT EXISTS on a negated table, a positive
   EXISTS on a table named in full and not negated ("orders with order
@@ -99,6 +101,15 @@ def main_table(sql: str) -> str | None:
     return None if match is None else match.group(1)
 
 
+def main_tables(sql: str) -> set[str]:
+    """Return the tables of the candidate's own FROM and JOINs (before its
+    WHERE): a negated table there is joined, never excluded ("customers
+    with no orders" is no join of customer and orders)."""
+    head = sql[: _subquery_where(sql)]
+    first = main_table(head)
+    return set(JOINED_TABLE.findall(head)) | ({first} if first else set())
+
+
 def negated_tables(question: str, graph: Graph | None) -> set[str]:
     """Return the tables the question negates. Each negation negates the
     table of the first table word (value_negations.table_word_of) within
@@ -160,7 +171,7 @@ def exists_fit(version: Version, question: str, graph: Graph | None) -> str:
     sql = version.candidate.sql_template
     filters = exists_filters(sql)
     negated = negated_tables(question, graph)
-    if _contradicts(filters, negated, question) or main_table(sql) in negated:
+    if _contradicts(filters, negated, question) or main_tables(sql) & negated:
         return CONTRADICTS
     words = _words_of(negated)
     named = bool(filters) and all(
@@ -176,7 +187,7 @@ def exists_fit(version: Version, question: str, graph: Graph | None) -> str:
 
 def _contradicts(filters: list[ExistsFilter], negated: set[str], question: str) -> bool:
     """Return True if the filters contradict the negated tables."""
-    if negated and not any(item.negated for item in filters):
+    if len(negated) > sum(item.negated for item in filters):
         return True
     for item in filters:
         if not item.negated and item.table in negated:

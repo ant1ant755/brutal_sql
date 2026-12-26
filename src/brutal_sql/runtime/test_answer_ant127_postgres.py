@@ -75,6 +75,16 @@ UNCOMPLAINED_OVER_7 = ORDERS + NO_COMPLAINT + " AND o.total_amount > 7"
             UNCOMPLAINED_OVER_7,
         ),
         (
+            "orders with no complaints having total amount more than 7",
+            "orders.id",
+            UNCOMPLAINED_OVER_7,
+        ),
+        (
+            "orders with no complaints, where total amount is more than 7",
+            "orders.id",
+            UNCOMPLAINED_OVER_7,
+        ),
+        (
             "products without order items with unit price at least 2",
             "products.id",
             NEVER_ORDERED + "p.unit_price >= 2",
@@ -182,12 +192,32 @@ def test_customer_counts_stay_refused_on_the_ungrouped_candidate(
     prepared: PreparedSchema, question: str  # noqa: F811
 ) -> None:
     """Retrieval ranks the ungrouped g2 count ("customer, with orders placed
-    if any, number of orders") first, and the grouped-by-customer g9
-    candidate is not in the top k. Bringing g9 in would also answer
-    "customers with orders more than 1", which ANT-126 pins as refused, so
-    these stay refused: WHERE never filters an ungrouped COUNT."""
+    if any, number of orders") first and no count grouped per customer is
+    retrieved, and WHERE never filters an ungrouped COUNT, so these stay
+    refused. "customers with orders more than 1" and similar phrasings are
+    pinned as refused by ANT-126 (test_answer_ant126_postgres)."""
     result = answer(prepared, question)
     assert result.status == CANNOT_ANSWER, question
     assert result.versions[0].version.base.candidate.candidate_id.endswith(
         "/g2/r:customer"
     )
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "customers without complaints",
+        "products with no orders",
+        "customers with no orders and no complaints",
+        "complaints with no order",
+    ],
+)
+def test_no_version_that_fits_the_negation_is_refused(
+    prepared: PreparedSchema, question: str  # noqa: F811
+) -> None:
+    """These were wrong on main (complaint rows, a count of products, or a
+    single NOT EXISTS for two negations); no retrieved version fits their
+    negation (answer_exists), so they are refused with that reason."""
+    result = answer(prepared, question)
+    assert_refused(result, question)
+    assert "[NOT] EXISTS fits the negation" in result.reason
