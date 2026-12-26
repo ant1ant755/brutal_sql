@@ -9,21 +9,13 @@ run with one function in every slot, showing its first 20 rows. The run
 goes through generated_sql.preview_rows, as the least-privilege reader
 (ANT-109). Errors name a database only by host, port and name; driver text
 is masked.
-
-query_rows is the old admin-connection preview. No page calls it any more;
-it is kept only for its own tests (ANT-78) until they are retired.
 """
 
 import logging
 from typing import Any
 
 import streamlit as st
-from sqlalchemy import create_engine, text
-from sqlalchemy.exc import SQLAlchemyError
 
-from brutal_sql.db.credential_masking import mask_credentials
-from brutal_sql.db.environment import connection_settings_from_environment
-from brutal_sql.errors import ProcessingError
 from brutal_sql.flow import (
     MAX_CANDIDATES,
     CandidateLimitError,
@@ -164,42 +156,3 @@ def show_rows(result: Rows | None) -> None:
         return
     columns, rows = result
     st.dataframe(records_of(columns, rows))
-
-
-FIRST_ROWS = "SELECT * FROM ({sql}) AS q ORDER BY 1 LIMIT :row_limit"
-"""How query_rows wraps one SELECT; the bound limit forces one statement."""
-
-
-def query_rows(schema: str, sql: str) -> Rows | None:
-    """Return the first ROW_LIMIT rows of one SELECT; on failure show an error.
-
-    Not used by any page: generated SQL runs as the reader (preview_rows).
-
-    sql is wrapped as FIRST_ROWS and run with the limit as a bound
-    parameter, so psycopg uses the extended query protocol and Postgres runs
-    exactly one statement: a string holding several (e.g. "...; COMMIT;
-    INSERT ...") is refused before any of it runs. As a second guard it runs
-    in a read-only transaction, which is rolled back when the connection
-    closes. Errors are masked and name the database only by host, port and
-    name.
-    """
-    try:
-        settings = connection_settings_from_environment(schema)
-    except ProcessingError as error:
-        logger.warning("Join trees page: no settings to run a query: %s", error)
-        st.error(str(error))
-        return None
-    engine = create_engine(settings.to_sqlalchemy_url())
-    try:
-        with engine.connect() as connection:
-            connection.execute(text("SET TRANSACTION READ ONLY"))
-            wrapped = text(FIRST_ROWS.format(sql=sql))
-            result = connection.execute(wrapped, {"row_limit": ROW_LIMIT})
-            return list(result.keys()), [tuple(row) for row in result]
-    except SQLAlchemyError as error:
-        message = mask_credentials(str(error), settings)
-        logger.warning("Join trees page: query failed: %s", message)
-        st.error(f"The query failed: {message}")
-        return None
-    finally:
-        engine.dispose()
