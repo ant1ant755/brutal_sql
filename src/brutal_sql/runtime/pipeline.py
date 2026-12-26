@@ -30,8 +30,9 @@ Known limits:
 * UNION pairs untouched matches only: "ordered or complained in 2026" is
   not answered.
 * compare_group form 2 never combines with a WHERE value (ANT-101).
-* "= MAX" over a COUNT or AGG column of a grouped candidate is not built:
-  compare_overall refuses aggregation candidates (ANT-124).
+* compare_overall's "= MAX" / "= MIN" over a grouped COUNT or AGG is not
+  built on a filtered version (one with a value slot): ORDER BY + LIMIT
+  answers "from UK with the most orders" (ANT-124).
 * ORDER BY + LIMIT after a window (ANT-121). A day gap is filtered only in
   window_day_gap.py's one form ("more than 30 days after the previous
   order", ANT-122).
