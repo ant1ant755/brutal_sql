@@ -22,7 +22,9 @@ from brutal_sql.runtime.operators.group_columns import table_names
 from brutal_sql.runtime.operators.ratio_words import (
     GROUPED_BY,
     group_names,
+    measure_names,
     name_regex,
+    names_any,
     plural,
 )
 from brutal_sql.runtime.operators.select_items import OutputItem
@@ -34,18 +36,37 @@ PHRASE_ENDS = frozenset(
 )
 """Words that end a group phrase: "by country in UK", "by country of ..."."""
 
-PHRASE_END_MARKS = frozenset(",.?!;:)")
-"""Punctuation that ends a group phrase; "'s" or "-" continues it."""
+JOINING_MARKS = frozenset("'\u2019-")
+"""Marks that join a group phrase to more words ("customer's", "order-date");
+any other punctuation ends it."""
+
+CLAUSE_END = re.compile(r"[,;:?!]|\.(?!\d)")
+"""Punctuation that ends the clause a group phrase opens."""
 
 NEXT_WORD = re.compile(r"\s*([^\w\s]|\w+)?")
 
 
-def group_phrase_start(graph: Graph, question: str, group: OutputItem) -> int | None:
-    """Return where the last phrase that groups by exactly the group column
-    starts ("by order date" in "share of quantity by order date"), or None.
+def names_share(
+    graph: Graph, question: str, measure: OutputItem, group: OutputItem
+) -> bool:
+    """Return True if question groups by exactly the group column and names
+    the aggregate outside the clause that grouping opens."""
+    clause = group_clause(graph, question, group)
+    if clause is None:
+        return False
+    return names_any(outside_clause(question, clause), measure_names(measure))
+
+
+def group_clause(
+    graph: Graph, question: str, group: OutputItem
+) -> tuple[int, int] | None:
+    """Return the (start, end) of the clause the last phrase grouping by
+    exactly the group column opens, or None.
 
     The phrase is "by", "per", "for each", ... and a whole name of the
-    column (see the module docstring).
+    column (see the module docstring); the clause runs from it to the next
+    ",", ";", ":", "?", "!" or "." or the end: "by country of the customer"
+    in "share of total amount by country of the customer".
     """
     names = group_phrase_names(graph, group)
     starts = [
@@ -56,7 +77,17 @@ def group_phrase_start(graph: Graph, question: str, group: OutputItem) -> int | 
         )
         if ends_phrase(question, match.end())
     ]
-    return max(starts, default=None)
+    if not starts:
+        return None
+    start = max(starts)
+    clause_end = CLAUSE_END.search(question, start)
+    return start, len(question) if clause_end is None else clause_end.start()
+
+
+def outside_clause(question: str, clause: tuple[int, int]) -> str:
+    """Return question without the clause, its two sides kept apart."""
+    start, end = clause
+    return f"{question[:start]} , {question[end:]}"
 
 
 def group_phrase_names(graph: Graph, group: OutputItem) -> tuple[str, ...]:
@@ -86,13 +117,15 @@ def qualified_group_names(graph: Graph, group: OutputItem) -> tuple[str, ...]:
 
 
 def ends_phrase(question: str, end: int) -> bool:
-    """Return True if only closing punctuation, a connective word or the end
-    of the question comes after position end."""
+    """Return True if the end of the question, a connective word or a mark
+    that joins no words (not "'" or "-") comes after position end."""
     match = NEXT_WORD.match(question, end)
     word = match.group(1) if match else None
     if word is None:
         return True
-    return word in PHRASE_END_MARKS or word.lower() in PHRASE_ENDS
+    if not (word[0].isalnum() or word[0] == "_"):
+        return word not in JOINING_MARKS
+    return word.lower() in PHRASE_ENDS
 
 
 def is_shared(graph: Graph, name: str, group: OutputItem) -> bool:
