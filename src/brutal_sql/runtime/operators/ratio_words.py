@@ -91,7 +91,7 @@ def says_by(question: str, names: tuple[str, ...]) -> bool:
     """Return True if question groups by one of names, singular or plural:
     "by country", "per customer", "for each customer", "across countries"."""
     for name in {*names, *(plural(name) for name in names)}:
-        pattern = GROUPED_BY.format(name=_name_regex(name))
+        pattern = GROUPED_BY.format(name=name_regex(name))
         if re.search(pattern, question, re.IGNORECASE):
             return True
     return False
@@ -104,7 +104,7 @@ def plural(name: str) -> str:
     return name if name.endswith("s") else name + "s"
 
 
-def _name_regex(name: str) -> str:
+def name_regex(name: str) -> str:
     """Return a regex for a name, its words joined by spaces or "_"."""
     return r"[\s_]+".join(re.escape(part) for part in name.split())
 
