@@ -24,7 +24,10 @@ aggregation with one GROUP BY column and one aggregate, a SUM-filled AGG
 slot or a COUNT(DISTINCT ...). Both the group column and the aggregate's
 column (or, for a count, its table) must be named in the question, the
 group right after "by", "per", "across", "each", "for each", "for every"
-or "in each"; nothing is guessed.
+or "in each", as one whole phrase (ratio_group_words.py): "by order date"
+names orders.ordered_at, never the orders key. The aggregate must be named
+before that phrase: the "customer" of "by country of the customer" is no
+count of customers. Nothing is guessed.
 A question that names another table ("percentage of
 orders with a complaint by customer") asks for a part of a whole, so it
 gets no share. AVG, MIN and MAX have no share. The groups must split the
@@ -41,10 +44,10 @@ from brutal_sql.graph import Graph
 from brutal_sql.runtime.hints import Hint
 from brutal_sql.runtime.operators.compare_columns import keeps_every_row
 from brutal_sql.runtime.operators.group_sizes import group_by_items, is_primary_key
+from brutal_sql.runtime.operators.ratio_group_words import group_phrase_start
 from brutal_sql.runtime.operators.ratio_joins import splits_measure_rows
 from brutal_sql.runtime.operators.ratio_words import (
     graph_names,
-    group_names,
     measure_names,
     named_tables,
     names_another_table,
@@ -166,9 +169,8 @@ def choose_share(
         return None
     if names_another_table(graph, hint, question, (measure, group)):
         return None
-    if not says_by(question, group_names(graph, group)):
-        return None
-    if not names_any(question, measure_names(measure)):
+    start = group_phrase_start(graph, question, group)
+    if start is None or not names_any(question[:start], measure_names(measure)):
         return None
     return ShareOfTotal(measure, candidate.output_columns.index(measure.name), group)
 
