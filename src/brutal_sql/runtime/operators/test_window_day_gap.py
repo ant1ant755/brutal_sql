@@ -16,7 +16,6 @@ from brutal_sql.runtime.operators.window_day_gap import (
     has_only_form_words,
     is_whole_day_count,
 )
-from brutal_sql.runtime.operators.window_words import content_word_follows
 from brutal_sql.runtime.value_model import DateRange, Value, ValueKind
 
 GRAPH = shop_graph()
@@ -217,21 +216,3 @@ def test_another_table_a_filter_or_a_measure_is_left_over(
     question: str, table: str
 ) -> None:
     assert not only_form_words(question, table)
-
-
-@pytest.mark.parametrize(
-    ("question", "follows"),
-    [
-        ("previous holiday", True),
-        ("previous Order", True),
-        ("previous purchase per customer", True),
-        ("previous", False),
-        ("previous, per customer", False),
-        ("previous 3 orders", False),
-        ("previous for each customer", False),
-        ("previous and total amount", False),
-        ("previous per customer", False),
-    ],
-)
-def test_content_word_follows_skips_connectors(question: str, follows: bool) -> None:
-    assert content_word_follows(question, len("previous")) is follows

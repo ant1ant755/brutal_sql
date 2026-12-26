@@ -110,3 +110,22 @@ def test_a_connector_after_previous_keeps_the_per_customer_gap(
     result = answer(prepared, "orders with time since previous for each customer")
     assert result.status == ANSWERED
     assert 'PARTITION BY "orders"."customer_id"' in result.chosen.query.sql
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "orders with time since previous placed order",
+        "complaints with time since previous filed complaint",
+        "orders with time since last purchase",
+        "orders with days since previous date",
+    ],
+)
+def test_a_plain_window_with_a_word_after_previous_is_answered_as_on_main(
+    prepared: PreparedSchema, question: str
+) -> None:
+    result = answer(prepared, question)
+    assert result.status == ANSWERED
+    sql = result.chosen.query.sql
+    assert '"days_since_previous"' in sql
+    assert 'WHERE "windowed"' not in sql

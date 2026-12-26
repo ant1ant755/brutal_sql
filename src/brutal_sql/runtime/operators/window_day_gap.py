@@ -182,6 +182,8 @@ def has_only_form_words(
     complaint" on complaints, or "change in total amount ..." keep words the
     day gap does not answer (another table, a filter, a measure), so the
     filter is refused rather than answering a part of the question.
+    Numbers are not words here: a number left over is its own Value, which
+    the answer must still use (answer.covers_values).
     """
     text = blank_words(question, (*hint.words, *form.words)).lower()
     names = table_names(table)
