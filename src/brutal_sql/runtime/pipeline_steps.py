@@ -120,16 +120,16 @@ def window_stage_readings_of(
     followed by a word that names nothing ("previous holiday", ANT-133):
     such a hint gets no reading, so no version covers it.
 
-    Raises OperatorError if the registry's window operator is not a
-    WindowOperator.
+    Raises OperatorError if the registry's window operator cannot tell
+    (has no hint_names_a_row method).
     """
-    operator = registry.get(WINDOW)
-    if not isinstance(operator, WindowOperator):
-        raise OperatorError("the 'window' operator must be a WindowOperator")
+    names_a_row = getattr(registry.get(WINDOW), "hint_names_a_row", None)
+    if not callable(names_a_row):
+        raise OperatorError("the 'window' operator must have hint_names_a_row")
     return [
         reading
         for hint in hints
-        if operator.names_what_follows(hint, question)
+        if names_a_row(hint, question)
         for reading in window_stage_readings(hint, question, values)
     ]
 

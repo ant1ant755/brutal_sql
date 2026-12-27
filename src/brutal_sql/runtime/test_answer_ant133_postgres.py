@@ -37,9 +37,16 @@ MORE_TIES = [
         (1003, 2, NULL, TIMESTAMPTZ '2026-02-01' + 25 {DAY}),
         (1004, 1, NULL, TIMESTAMPTZ '2026-01-07' + 20 {DAY}),
         (1005, 1, NULL, TIMESTAMPTZ '2026-01-07' + 20 {DAY})""",
+    f"""INSERT INTO {S}.orders VALUES
+        (17, 2, TIMESTAMPTZ '2026-01-01', 1.00),
+        (18, 2, TIMESTAMPTZ '2026-03-01', 1.00),
+        (19, 2, TIMESTAMPTZ '2026-05-01', 1.00),
+        (20, 3, TIMESTAMPTZ '2026-03-17' + 30 {DAY}, 1.00)""",
 ]
-"""TIES plus a second complaint for Bob (25 days later) and two tied ones
-for Alice exactly 20 days after hers: no customer has two complaints as is."""
+"""TIES plus: a second complaint for Bob (25 days later) and two tied ones
+for Alice exactly 20 days after hers (no customer has two complaints as
+is); three orders for Bob with two gaps over 30 days (59 and 61), so Bob
+qualifies twice; an order for Carol exactly 30 days after her order 16."""
 SUBJECT_QUESTIONS = {
     "customers who ordered more than 30 days after their previous order": (
         "orders",
@@ -60,11 +67,14 @@ REFUSED = [
     "orders with time since previous holiday",
     "orders with time since last holiday per customer",
     "orders with time since previous visit",
+    "orders with time since previous month",
     "customers from UK who ordered more than 30 days after their previous order",
     "customers who ordered more than 30 days after the previous order",
     "customers who reviewed more than 30 days after their previous order",
 ]
 MAIN_ANSWERED = [
+    "orders with time since previous bill",
+    "orders with time since previous receipt",
     "orders with time since previous placed order",
     "complaints with time since previous filed complaint",
     "orders with time since last purchase",
@@ -87,21 +97,13 @@ def prepared(
     )
 
 
-def answered_rows(connection: Connection, result: Answer, table: str) -> list:
-    """Run the chosen SQL; return its (row id, customer id) pairs, sorted."""
+def answered_customers(connection: Connection, result: Answer) -> list[int]:
+    """Run the chosen SQL; return its customer ids in row order, sorted."""
     columns = result.chosen.version.candidate.output_columns
-    row, customer = columns.index(f"{table}.id"), customer_column(columns)
+    assert columns == ("customer.id",), "the answer must show customers only"
     query = result.chosen.query
     rows = connection.exec_driver_sql(query.sql, query.parameters).fetchall()
-    return sorted((found[row], found[customer]) for found in rows)
-
-
-def customer_column(columns: tuple[str, ...]) -> int:
-    """Return where the customer key is: the customer's id or the row's key."""
-    for name in ("customer.id", "orders.customer_id", "complaints.customer_id"):
-        if name in columns:
-            return columns.index(name)
-    raise AssertionError("the answer shows no customer key")
+    return sorted(row[0] for row in rows)
 
 
 def by_hand(connection: Connection, table: str, condition: str) -> list:
@@ -123,8 +125,7 @@ def test_a_subject_with_their_is_answered_per_customer(
     result = answer(prepared, question)
     assert result.status == ANSWERED
     assert "window" in result.chosen.version.operators
-    columns = result.chosen.version.candidate.output_columns
-    assert any(column.startswith("customer.") for column in columns)
+    assert "SELECT DISTINCT" in result.chosen.query.sql
     assert f'PARTITION BY "{table}"."customer_id"' in result.chosen.query.sql
     with open_connection(joins_shop_schema) as connection:
         transaction = connection.begin()
@@ -139,24 +140,20 @@ def test_a_subject_with_their_is_answered_per_customer(
 def check_rows(
     connection: Connection, result: Answer, table: str, condition: str, ties: bool
 ) -> None:
-    """Assert the answer's rows and customers are the hand-written ones.
+    """Assert the answer lists each hand-written customer exactly once.
 
-    With the tie rows, order 13 is exactly 30 days after customer 1's order
-    11 and order 14 ties with it: ">= 30" keeps 13, "> 30" drops it.
+    With the tie rows Bob qualifies twice yet is listed once, and Carol's
+    order 20 is exactly 30 days after her order 16: ">= 30" lists Carol,
+    "> 30" does not. Without ties no customer has two complaints.
     """
-    expected = by_hand(connection, table, condition)
+    pairs = by_hand(connection, table, condition)
+    expected = sorted({customer for _, customer in pairs})
     assert expected or (table == "complaints" and not ties)
-    got = answered_rows(connection, result, table)
+    got = answered_customers(connection, result)
     assert got == expected
-    assert {customer for _, customer in got} == distinct_customers(expected)
     if ties and table == "orders":
-        assert ((13, 1) in expected) == ("=" in condition)
-        assert (14, 1) not in expected
-
-
-def distinct_customers(rows: list) -> set:
-    """Return the customers of the hand-written rows, each once."""
-    return {customer for _, customer in rows}
+        assert sum(customer == 2 for _, customer in pairs) == 2
+        assert (3 in got) == ("=" in condition)
 
 
 @pytest.mark.parametrize("question", REFUSED)

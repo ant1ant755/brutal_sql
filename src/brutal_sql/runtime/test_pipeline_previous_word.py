@@ -9,6 +9,7 @@ from brutal_sql.runtime.answer import covers_hints, covers_values
 from brutal_sql.runtime.operator import OperatorError
 from brutal_sql.runtime.operators.test_window import ORDERS, shop_graph
 from brutal_sql.runtime.operators.test_window_subject import ORDERS_OF_CUSTOMERS
+from brutal_sql.runtime.operators.where import WhereOperator
 from brutal_sql.runtime.pipeline import expand_candidates
 from brutal_sql.runtime.pipeline_model import Version
 from brutal_sql.runtime.pipeline_steps import (
@@ -79,12 +80,18 @@ def test_the_subject_gives_the_per_customer_day_gap() -> None:
     assert not covering(question, ORDERS)
 
 
-def test_the_readings_need_the_window_operator() -> None:
+class NotAWindow(WhereOperator):
+    """A WHERE operator registered under the window's name."""
+
+    name = "window"
+
+
+def test_the_readings_need_an_operator_that_reads_the_word() -> None:
     registry = OperatorRegistry()
-    hints = read_hints("orders with time since previous order")
-    with pytest.raises(OperatorError):
-        window_stage_readings_of(registry, hints, "orders", ())
-    readings = window_stage_readings_of(
-        pipeline_registry(GRAPH), hints, "orders with time since previous order", ()
-    )
+    registry.register(NotAWindow(GRAPH))
+    question = "orders with time since previous order"
+    hints = read_hints(question)
+    with pytest.raises(OperatorError, match="hint_names_a_row"):
+        window_stage_readings_of(registry, hints, question, ())
+    readings = window_stage_readings_of(pipeline_registry(GRAPH), hints, question, ())
     assert len(readings) == 1

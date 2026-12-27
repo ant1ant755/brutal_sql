@@ -24,6 +24,11 @@ window operator then checks it on the graph and the candidate
   asks for customers), so a candidate of orders alone does not apply;
 * the hint has a day gap: without its number the hint is not used.
 
+The answer is one row per subject row: distinct_subject keeps only the
+subject table's columns of the windowed rows, DISTINCT, so a customer with
+two qualifying orders is listed once ("customers who ..." asks for
+customers, as main's "customers who ordered" does).
+
 Every other word of the question must still be the form's, the row
 table's or a filler word (window_day_gap.has_only_form_words): "customers
 from UK who ordered ..." keeps "from UK" and is refused. Nothing here is
@@ -31,17 +36,21 @@ written into SQL: choose_partition matches the partition word against the
 candidate's own output columns.
 """
 
+import dataclasses
 import re
 from types import MappingProxyType
 
 from brutal_sql.candidates import Candidate
 from brutal_sql.graph import EdgeType, Graph
 from brutal_sql.runtime.hints import Hint, MatchedWords
+from brutal_sql.runtime.operator import OperatorError, Rewrite
 from brutal_sql.runtime.operators.partition_columns import singular
 from brutal_sql.runtime.operators.ratio_words import plural
 from brutal_sql.runtime.operators.select_items import output_items
 from brutal_sql.runtime.operators.window_columns import WindowChoice, WindowRequest
+from brutal_sql.runtime.operators.window_sql import WINDOWED
 from brutal_sql.runtime.operators.window_words import WINDOW, table_names
+from brutal_sql.sql.identifiers import quote_identifier
 
 SUBJECT_RULE = "subject_previous"
 SUBJECT_PREVIOUS = re.compile(
@@ -163,3 +172,33 @@ def all_names(table: str) -> set[str]:
     """Return a table's names, singular and plural."""
     names = table_names(table)
     return {*names, *(plural(name) for name in names)}
+
+
+def distinct_subject(
+    graph: Graph, candidate: Candidate, request: WindowRequest, found: Rewrite
+) -> Rewrite:
+    """Return found with only the subject table's output columns of the
+    windowed rows, DISTINCT: one row per subject row.
+
+    The windowed subquery's columns are renamed after the output columns
+    ("customer.id", "orders.id", ...), as two tables may share a column
+    name. Raises OperatorError if the candidate shows no subject column.
+    """
+    subject = table_named(graph, request.hint.words[0].text)
+    names = [
+        item.name
+        for item in output_items(graph, candidate)
+        if item.column.table == subject and not item.is_aggregate
+    ]
+    columns = found.output_columns
+    if not names or columns is None:
+        raise OperatorError("the candidate shows no column of the subject table")
+    windowed = quote_identifier(WINDOWED)
+    picked = ", ".join(f"{windowed}.{quote_identifier(name)}" for name in names)
+    renamed = ", ".join(quote_identifier(column) for column in columns)
+    lines = found.sql_template.split("\n")
+    lines[0] = f"SELECT DISTINCT {picked} FROM ("
+    at = lines.index(f") AS {windowed}")
+    lines[at] = f") AS {windowed} ({renamed})"
+    sql = "\n".join(lines)
+    return dataclasses.replace(found, sql_template=sql, output_columns=tuple(names))

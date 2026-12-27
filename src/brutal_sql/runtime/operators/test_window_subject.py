@@ -3,7 +3,7 @@ shop graph of test_window.py."""
 
 import pytest
 
-from brutal_sql.runtime import extract_values
+from brutal_sql.runtime import extract_values, read_hints
 from brutal_sql.runtime.operators.test_window import (
     FROM,
     JOIN_CUSTOMER,
@@ -15,9 +15,11 @@ from brutal_sql.runtime.operators.test_window import (
 from brutal_sql.runtime.operators.window_day_gap import DAY_GAP
 from brutal_sql.runtime.operators.window_subject import (
     SUBJECT_RULE,
+    all_names,
     clause_names_rows,
     has_key_to,
     is_row_verb,
+    shows_table,
     subject_window_hint,
     table_named,
 )
@@ -141,3 +143,40 @@ def test_the_subject_table_and_its_key() -> None:
     assert not has_key_to(GRAPH, "customer", "orders")
     assert not has_key_to(GRAPH, "orders", "orders")
     assert not has_key_to(GRAPH, "nowhere", "customer")
+
+
+def test_the_answer_lists_each_subject_row_once() -> None:
+    windowed = OPERATOR.apply(ORDERS_OF_CUSTOMERS, subject_parameters(ORDERED))
+    lines = windowed.sql_template.split("\n")
+    assert lines[0] == (
+        'SELECT DISTINCT "windowed"."customer.id", "windowed"."customer.country" '
+        "FROM ("
+    )
+    assert lines[-2] == (
+        ') AS "windowed" ("customer.id", "customer.country", "orders.id", '
+        '"orders.customer_id", "orders.ordered_at", "days_since_previous")'
+    )
+    assert windowed.output_columns == ("customer.id", "customer.country")
+
+
+def test_a_plain_day_gap_keeps_every_row() -> None:
+    question = "orders more than 30 days after their previous order per customer"
+    hint = next(h for h in read_hints(question) if h.operator == "window")
+    parameters = {"hint": hint, "question": question}
+    parameters[DAY_GAP] = extract_values(question, GRAPH)[0]
+    windowed = OPERATOR.apply(ORDERS_OF_CUSTOMERS, parameters)
+    assert windowed.sql_template.startswith("SELECT * FROM (")
+
+
+def test_shows_table_reads_plain_output_columns() -> None:
+    assert shows_table(GRAPH, ORDERS_OF_CUSTOMERS, "customer")
+    assert shows_table(GRAPH, ORDERS, "orders")
+    assert not shows_table(GRAPH, ORDERS, "customer")
+    assert not shows_table(GRAPH, ORDERS_OF_CUSTOMERS, "complaints")
+
+
+def test_all_names_are_singular_and_plural() -> None:
+    assert all_names("order_items") == {"order items", "order item"}
+    assert all_names("customer") == {"customer", "customers"}
+    assert "orders" in all_names("orders") and "order" in all_names("orders")
+    assert "customer" not in all_names("orders")

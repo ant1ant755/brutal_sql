@@ -79,7 +79,11 @@ from brutal_sql.runtime.operators.window_sql import (
     window_slot,
     wrap_window,
 )
-from brutal_sql.runtime.operators.window_subject import subject_fits
+from brutal_sql.runtime.operators.window_subject import (
+    SUBJECT_RULE,
+    distinct_subject,
+    subject_fits,
+)
 from brutal_sql.runtime.operators.window_words import WINDOW, table_names
 from brutal_sql.runtime.value_model import Value
 
@@ -127,9 +131,12 @@ class WindowOperator(Operator):
         if value is None:
             return _rewrite(candidate, choice, None, window_phrase(choice))
         slot = _value_slot(candidate, choice, value)
-        return _rewrite(candidate, choice, (slot, value), window_phrase(choice, value))
+        found = _rewrite(candidate, choice, (slot, value), window_phrase(choice, value))
+        if request.hint.rule != SUBJECT_RULE:
+            return found
+        return distinct_subject(self._graph, candidate, request, found)
 
-    def names_what_follows(self, hint: Hint, question: str) -> bool:
+    def hint_names_a_row(self, hint: Hint, question: str) -> bool:
         """Return False if hint's "previous" is followed by a word that names
         nothing in the graph ("previous holiday"), as
         window_previous_word.py says; the pipeline then skips the hint."""
