@@ -4,6 +4,7 @@ shop graph of test_window.py."""
 import pytest
 
 from brutal_sql.runtime import extract_values, read_hints
+from brutal_sql.runtime.operator import OperatorError, Rewrite
 from brutal_sql.runtime.operators.test_window import (
     FROM,
     JOIN_CUSTOMER,
@@ -12,14 +13,19 @@ from brutal_sql.runtime.operators.test_window import (
     plain,
     shop_graph,
 )
+from brutal_sql.runtime.operators.window_columns import WindowRequest
 from brutal_sql.runtime.operators.window_day_gap import DAY_GAP
 from brutal_sql.runtime.operators.window_subject import (
     SUBJECT_RULE,
     all_names,
     clause_names_rows,
+    distinct_sql,
+    distinct_subject,
     has_key_to,
     is_row_verb,
+    shows_key,
     shows_table,
+    subject_sentence,
     subject_window_hint,
     table_named,
 )
@@ -91,7 +97,7 @@ def test_the_subject_partitions_the_day_gap(question: str, number: int) -> None:
         'WHERE "windowed"."days_since_previous" {op1} {value1}'
     )
     assert values == {"value1": number}
-    assert windowed.sentence.endswith("since previous order per customer.")
+    assert windowed.sentence.endswith(f"{number} days after their previous order.")
 
 
 @pytest.mark.parametrize(
@@ -180,3 +186,52 @@ def test_all_names_are_singular_and_plural() -> None:
     assert all_names("customer") == {"customer", "customers"}
     assert "orders" in all_names("orders") and "order" in all_names("orders")
     assert "customer" not in all_names("orders")
+
+
+def test_the_sentence_says_one_row_per_subject() -> None:
+    windowed = OPERATOR.apply(ORDERS_OF_CUSTOMERS, subject_parameters(ORDERED))
+    assert windowed.sentence == (
+        "each customer with an order more than 30 days after their previous order."
+    )
+    assert subject_sentence("customer", "complaints", ">=", 1) == (
+        "each customer with a complaint at least 1 day after their previous "
+        "complaint."
+    )
+    with pytest.raises(OperatorError, match="comparison"):
+        subject_sentence("customer", "orders", "=", 30)
+
+
+def test_distinct_sql_needs_a_wrapped_window() -> None:
+    wrapped = 'SELECT * FROM (\nSELECT "a"."id"\n) AS "windowed"\nWHERE x'
+    assert distinct_sql(wrapped, ("a.id",), ("a.id",)) == (
+        'SELECT DISTINCT "windowed"."a.id" FROM (\nSELECT "a"."id"\n'
+        ') AS "windowed" ("a.id")\nWHERE x'
+    )
+    for sql in ('SELECT "a"."id"', 'SELECT * FROM (\nSELECT "a"."id"\n) AS "w"'):
+        with pytest.raises(OperatorError, match="wrapped window"):
+            distinct_sql(sql, ("a.id",), ("a.id",))
+
+
+def test_distinct_subject_needs_a_subject_column_and_a_day_gap() -> None:
+    parameters = subject_parameters(ORDERED)
+    request = WindowRequest(
+        parameters["hint"], "previous", "customer", ORDERED, None, parameters[DAY_GAP]
+    )
+    found = Rewrite('SELECT * FROM (\nx\n) AS "windowed"', (), (), "", ("a",))
+    with pytest.raises(OperatorError, match="subject table"):
+        distinct_subject(GRAPH, ORDERS, request, found)
+    no_gap = WindowRequest(parameters["hint"], "previous", "customer", ORDERED)
+    with pytest.raises(OperatorError, match="subject table"):
+        distinct_subject(GRAPH, ORDERS_OF_CUSTOMERS, no_gap, found)
+
+
+def test_the_subject_key_must_be_shown() -> None:
+    no_key = plain(
+        ("customer.country", "orders.id", "orders.customer_id", "orders.ordered_at"),
+        FROM["orders"],
+        JOIN_CUSTOMER,
+    )
+    assert shows_key(GRAPH, ORDERS_OF_CUSTOMERS, "customer")
+    assert not shows_key(GRAPH, no_key, "customer")
+    assert not shows_key(GRAPH, ORDERS, "customer")
+    assert not OPERATOR.applies_to(no_key, subject_parameters(ORDERED))

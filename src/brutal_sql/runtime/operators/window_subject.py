@@ -27,7 +27,10 @@ window operator then checks it on the graph and the candidate
 The answer is one row per subject row: distinct_subject keeps only the
 subject table's columns of the windowed rows, DISTINCT, so a customer with
 two qualifying orders is listed once ("customers who ..." asks for
-customers, as main's "customers who ordered" does).
+customers, as main's "customers who ordered" does), and the sentence says
+so: "each customer with an order more than 30 days after their previous
+order.". The candidate must show the subject's primary key, so the
+DISTINCT never merges two subject rows.
 
 Every other word of the question must still be the form's, the row
 table's or a filler word (window_day_gap.has_only_form_words): "customers
@@ -48,8 +51,13 @@ from brutal_sql.runtime.operators.partition_columns import singular
 from brutal_sql.runtime.operators.ratio_words import plural
 from brutal_sql.runtime.operators.select_items import output_items
 from brutal_sql.runtime.operators.window_columns import WindowChoice, WindowRequest
+from brutal_sql.runtime.operators.window_day_gap import COMPARISON_PHRASES
 from brutal_sql.runtime.operators.window_sql import WINDOWED
-from brutal_sql.runtime.operators.window_words import WINDOW, table_names
+from brutal_sql.runtime.operators.window_words import (
+    WINDOW,
+    table_named_after,
+    table_names,
+)
 from brutal_sql.sql.identifiers import quote_identifier
 
 SUBJECT_RULE = "subject_previous"
@@ -106,7 +114,7 @@ def subject_fits(
     if subject is None or not has_key_to(graph, row, subject):
         return False
     clause = hint.words[1].text.lower().split()[1:]
-    return clause_names_rows(clause, row) and shows_table(graph, candidate, subject)
+    return clause_names_rows(clause, row) and shows_key(graph, candidate, subject)
 
 
 def clause_names_rows(words: list[str], row: str) -> bool:
@@ -168,6 +176,20 @@ def shows_table(graph: Graph, candidate: Candidate, table: str) -> bool:
     )
 
 
+def shows_key(graph: Graph, candidate: Candidate, table: str) -> bool:
+    """Return True if candidate shows every primary key column of table, so
+    a DISTINCT over its columns never merges two of its rows."""
+    node = next((node for node in graph.nodes if node.name == table), None)
+    if node is None or not node.primary_key:
+        return False
+    shown = {
+        item.column.column
+        for item in output_items(graph, candidate)
+        if item.column.table == table and not item.is_aggregate
+    }
+    return set(node.primary_key) <= shown
+
+
 def all_names(table: str) -> set[str]:
     """Return a table's names, singular and plural."""
     names = table_names(table)
@@ -178,11 +200,14 @@ def distinct_subject(
     graph: Graph, candidate: Candidate, request: WindowRequest, found: Rewrite
 ) -> Rewrite:
     """Return found with only the subject table's output columns of the
-    windowed rows, DISTINCT: one row per subject row.
+    windowed rows, DISTINCT: one row per subject row, and a sentence that
+    says so ("each customer with an order more than 30 days after their
+    previous order.").
 
     The windowed subquery's columns are renamed after the output columns
     ("customer.id", "orders.id", ...), as two tables may share a column
-    name. Raises OperatorError if the candidate shows no subject column.
+    name. Raises OperatorError if the candidate shows no subject column,
+    request has no day gap, or found is not a wrapped window.
     """
     subject = table_named(graph, request.hint.words[0].text)
     names = [
@@ -190,15 +215,61 @@ def distinct_subject(
         for item in output_items(graph, candidate)
         if item.column.table == subject and not item.is_aggregate
     ]
-    columns = found.output_columns
-    if not names or columns is None:
+    columns, value = found.output_columns, request.day_gap
+    if not names or columns is None or value is None:
         raise OperatorError("the candidate shows no column of the subject table")
+    sql = distinct_sql(found.sql_template, tuple(names), columns)
+    row = _row_table(graph, request)
+    sentence = subject_sentence(subject, row, value.comparison, value.value)
+    return dataclasses.replace(
+        found,
+        sql_template=sql,
+        output_columns=tuple(names),
+        sentence=sentence,
+        phrase="",
+    )
+
+
+def distinct_sql(sql: str, names: tuple[str, ...], columns: tuple[str, ...]) -> str:
+    """Return wrap_window's sql selecting only names, DISTINCT, from the
+    windowed subquery whose columns are renamed after columns.
+
+    Raises OperatorError if sql is not a wrapped window.
+    """
     windowed = quote_identifier(WINDOWED)
+    lines = sql.split("\n")
+    closing = f") AS {windowed}"
+    if lines[0] != "SELECT * FROM (" or closing not in lines:
+        raise OperatorError("the window's SQL is not a wrapped window")
     picked = ", ".join(f"{windowed}.{quote_identifier(name)}" for name in names)
     renamed = ", ".join(quote_identifier(column) for column in columns)
-    lines = found.sql_template.split("\n")
     lines[0] = f"SELECT DISTINCT {picked} FROM ("
-    at = lines.index(f") AS {windowed}")
-    lines[at] = f") AS {windowed} ({renamed})"
-    sql = "\n".join(lines)
-    return dataclasses.replace(found, sql_template=sql, output_columns=tuple(names))
+    lines[lines.index(closing)] = f"{closing} ({renamed})"
+    return "\n".join(lines)
+
+
+def subject_sentence(subject: str, row: str, comparison: str, number: int) -> str:
+    """Return "each customer with an order more than 30 days after their
+    previous order.": schema words and the parsed number only.
+
+    Raises OperatorError if comparison is not one of the form's.
+    """
+    words = {sign: text for text, sign in COMPARISON_PHRASES.items()}.get(comparison)
+    if words is None:
+        raise OperatorError(f"comparison must be one of {sorted(COMPARISON_PHRASES)}")
+    one, each = table_names(row)[-1], table_names(subject)[-1]
+    article = "an" if one[0] in "aeiou" else "a"
+    days = "day" if number == 1 else "days"
+    return (
+        f"each {each} with {article} {one} {words} {number} {days} after their "
+        f"previous {one}."
+    )
+
+
+def _row_table(graph: Graph, request: WindowRequest) -> str:
+    """Return the row table the form names after "previous"."""
+    kind = request.hint.words[2]
+    row = table_named_after(graph, request.question, kind.end)
+    if row is None:
+        raise OperatorError("the day gap names no row table")
+    return row
