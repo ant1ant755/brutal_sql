@@ -28,6 +28,7 @@ from collections.abc import Sequence
 from brutal_sql.graph import Graph
 from brutal_sql.runtime.depth_guards import words_of
 from brutal_sql.runtime.hints import Hint
+from brutal_sql.runtime.operators.order_limit import ORDER_LIMIT
 from brutal_sql.runtime.operators.partition_columns import singular
 from brutal_sql.runtime.value_negations import is_table_word, table_words
 from brutal_sql.sentences.roles import readable_name
@@ -42,7 +43,6 @@ CONNECTIVES = frozenset(
     {"the", "a", "an", "with", "which", "who", "that", "has", "have", "had"}
 )
 """Words a plain counted question may hold besides hint, table and verb words."""
-ORDER_LIMIT = "order_limit"
 NEXT_WORDS = re.compile(r"\s+([a-z]+)(?:\s+([a-z]+))?", re.IGNORECASE)
 
 

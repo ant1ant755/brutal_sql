@@ -2,12 +2,14 @@
 row-level sort or compare the question asks a total of, on a hand-built graph."""
 
 import dataclasses
+import re
 
 import pytest
 
 from brutal_sql.candidates import Candidate
 from brutal_sql.graph import ColumnRole, TableColumn
 from brutal_sql.runtime.operators import CompareOverallOperator, OrderLimitOperator
+from brutal_sql.runtime.operators.order_limit import fits_totals
 from brutal_sql.runtime.operators.select_items import OutputItem, output_items
 from brutal_sql.runtime.operators.test_compare_grouped import (
     CUSTOMER_FROM,
@@ -24,8 +26,10 @@ from brutal_sql.runtime.operators.test_ratio import (
 )
 from brutal_sql.runtime.operators.total_rows import (
     asks_total_of,
+    groups_by_a_key,
     is_sum,
     lowest_total_fits,
+    words_pattern,
 )
 
 GRAPH = shop_graph()
@@ -116,16 +120,16 @@ def test_is_sum_only_for_a_sum_aggregate() -> None:
 
 
 def test_a_sum_over_a_left_joined_table_does_not_fit_the_lowest() -> None:
-    assert not lowest_total_fits(LEFT_SUM, aggregate_of(LEFT_SUM))
+    assert not lowest_total_fits(GRAPH, LEFT_SUM, aggregate_of(LEFT_SUM))
 
 
 def test_a_sum_over_an_inner_tree_and_other_items_fit_the_lowest() -> None:
-    assert lowest_total_fits(SUM_BY_COUNTRY, aggregate_of(SUM_BY_COUNTRY))
+    assert lowest_total_fits(GRAPH, SUM_BY_COUNTRY, aggregate_of(SUM_BY_COUNTRY))
     maximum = dataclasses.replace(
         LEFT_SUM, sql_template=LEFT_SUM.sql_template.replace("SUM(", "MAX(")
     )
-    assert lowest_total_fits(maximum, aggregate_of(maximum))
-    assert lowest_total_fits(ITEMS, QUANTITY)
+    assert lowest_total_fits(GRAPH, maximum, aggregate_of(maximum))
+    assert lowest_total_fits(GRAPH, ITEMS, QUANTITY)
 
 
 def test_compare_overall_min_of_a_left_joined_sum_is_refused_max_is_not() -> None:
@@ -162,3 +166,84 @@ def test_a_row_level_sort_or_compare_still_applies_without_total(
 ) -> None:
     assert ORDER.applies_to(ITEMS, order_parameters(question))
     assert COMPARE.applies_to(ITEMS, extreme_parameters(question))
+
+
+ITEMS_FROM = 'FROM "shop"."order_items" AS "order_items"'
+SUM_BY_ORDER = aggregation(
+    'SELECT "order_items"."order_id", SUM("order_items"."quantity") AS "agg1"\n'
+    f'{ITEMS_FROM}\nGROUP BY "order_items"."order_id"',
+    ("order_items.order_id", "agg1"),
+    "order items, total of quantity, by order id.",
+)
+SUM_BY_ITEM = aggregation(
+    'SELECT "order_items"."id", SUM("order_items"."quantity") AS "agg1"\n'
+    f'{ITEMS_FROM}\nGROUP BY "order_items"."id"',
+    ("order_items.id", "agg1"),
+    "order items, total of quantity, by id.",
+)
+
+
+def test_a_sum_grouped_by_a_foreign_key_does_not_fit_the_lowest() -> None:
+    """An order with no item has no group at all: MIN never sees it."""
+    assert not lowest_total_fits(GRAPH, SUM_BY_ORDER, aggregate_of(SUM_BY_ORDER))
+    lowest = order_parameters("the order with the lowest total quantity")
+    least = extreme_parameters("the order with the least total quantity")
+    assert not ORDER.applies_to(SUM_BY_ORDER, lowest)
+    assert not COMPARE.applies_to(SUM_BY_ORDER, least)
+
+
+def test_a_sum_grouped_by_a_foreign_key_still_fits_the_highest() -> None:
+    highest = order_parameters("the order with the highest total quantity")
+    assert ORDER.applies_to(SUM_BY_ORDER, highest)
+    assert COMPARE.applies_to(SUM_BY_ORDER, extreme_parameters(highest["question"]))
+
+
+def test_a_sum_grouped_by_a_plain_column_fits_the_lowest() -> None:
+    assert lowest_total_fits(GRAPH, SUM_BY_ITEM, aggregate_of(SUM_BY_ITEM))
+
+
+@pytest.mark.parametrize(
+    ("group", "expected"),
+    [
+        ('"order_items"."order_id"', True),
+        ('"orders"."customer_id"', True),
+        ('"order_items"."id"', False),
+        ('"customer"."country"', False),
+        ('"nowhere"."order_id"', False),
+        ('DATE_TRUNC(\'day\', "orders"."id")', False),
+    ],
+)
+def test_groups_by_a_key(group: str, expected: bool) -> None:
+    assert groups_by_a_key(GRAPH, group) is expected
+
+
+@pytest.mark.parametrize(
+    ("words", "matches", "misses"),
+    [
+        ("quantity", ["quantity", "quantities", "Quantity"], ["quantit", "qty"]),
+        ("total amount", ["total amount", "total  amounts"], ["total", "amount"]),
+    ],
+)
+def test_words_pattern_takes_the_last_word_singular_or_plural(
+    words: str, matches: list[str], misses: list[str]
+) -> None:
+    pattern = words_pattern(words)
+    assert all(re.fullmatch(pattern, text, re.IGNORECASE) for text in matches)
+    assert not any(re.fullmatch(pattern, text, re.IGNORECASE) for text in misses)
+
+
+def test_fits_totals_refuses_a_row_level_total_and_a_lowest_left_sum() -> None:
+    question = "the order item with the lowest total quantity"
+    assert not fits_totals(GRAPH, ITEMS, QUANTITY, "ASC", question)
+    assert not fits_totals(GRAPH, ITEMS, QUANTITY, "DESC", question)
+    summed = aggregate_of(LEFT_SUM)
+    assert not fits_totals(GRAPH, LEFT_SUM, summed, "ASC", None)
+
+
+def test_fits_totals_keeps_the_rest() -> None:
+    assert fits_totals(GRAPH, ITEMS, QUANTITY, "ASC", "the lowest quantity")
+    assert fits_totals(GRAPH, ITEMS, QUANTITY, "ASC", None)
+    summed = aggregate_of(LEFT_SUM)
+    assert fits_totals(GRAPH, LEFT_SUM, summed, "DESC", "the lowest total amount")
+    by_country = aggregate_of(SUM_BY_COUNTRY)
+    assert fits_totals(GRAPH, SUM_BY_COUNTRY, by_country, "ASC", None)

@@ -100,7 +100,7 @@ def choose_grouped_item(
     item = requested_aggregate(graph, candidate, request)
     if item is None or not counts_rows_once(graph, candidate, item):
         return None
-    if request.function == LOWEST and not lowest_total_fits(candidate, item):
+    if request.function == LOWEST and not lowest_total_fits(graph, candidate, item):
         return None
     if item.expression.startswith("COUNT("):
         return item if keeps_empty_groups(graph, candidate, item) else None

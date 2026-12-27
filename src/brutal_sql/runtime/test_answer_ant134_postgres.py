@@ -67,6 +67,11 @@ def first_columns(
         "the product with the smallest total quantity",
         "products with the lowest total quantity",
         "the product with the lowest total quantities",
+        "the product with the least total quantity",
+        "product with the lowest total quantity ordered",
+        "the product with the lowest sum of quantity",
+        "the product with the smallest sum of the quantity",
+        "the products with the least total quantities",
     ],
 )
 def test_the_lowest_total_is_refused_or_keeps_the_never_ordered_product(

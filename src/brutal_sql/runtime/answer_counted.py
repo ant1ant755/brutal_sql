@@ -42,7 +42,8 @@ def groups_other_rows(version: Version, subject: str | None, graph: Graph) -> bo
     roles = _roles(graph, subject)
     return any(
         unquote(match.group(1)) != subject
-        or roles.get(unquote(match.group(2)), ColumnRole.DATE) in NOT_A_ROW
+        or unquote(match.group(2)) not in roles
+        or roles[unquote(match.group(2))] in NOT_A_ROW
         for match in found
         if match is not None
     )

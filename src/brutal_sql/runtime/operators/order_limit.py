@@ -146,12 +146,13 @@ class OrderLimitOperator(Operator):
         )
         if item is None:
             return None
-        if not fits_totals(candidate, item, request.direction, question):
+        if not fits_totals(self._graph, candidate, item, request.direction, question):
             return None
         return OrderLimit(item, request.direction, request.n)
 
 
 def fits_totals(
+    graph: Graph,
     candidate: Candidate,
     item: OutputItem,
     direction: str,
@@ -161,7 +162,7 @@ def fits_totals(
     a SUM sorted lowest first that may miss a group (total_rows.py)."""
     if asks_total_of(question, item):
         return False
-    return direction != "ASC" or lowest_total_fits(candidate, item)
+    return direction != "ASC" or lowest_total_fits(graph, candidate, item)
 
 
 def read_order_parameters(
