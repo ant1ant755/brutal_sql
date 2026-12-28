@@ -27,9 +27,9 @@ With no "hint", or no column to sort by, the operator does not apply. Nor
 does it for a hint with no n when the question says "per X" ("earliest
 order per customer"): that asks for a row per group, which one LIMIT over
 all rows never gives (each_words.py, ANT-123). Nor for a row-level column
-the question asks a total of ("lowest total quantity" on one order item),
-or a SUM sorted lowest first that may miss a group with no rows
-(total_rows.py, ANT-134).
+the question asks a total of that the candidate's rows do not already give
+("lowest total quantity" on one order item of a product), or a SUM sorted
+lowest first that may miss a group with no rows (total_rows.py, ANT-134).
 """
 
 from dataclasses import dataclass
@@ -56,8 +56,8 @@ from brutal_sql.runtime.operators.sql_clauses import (
     require_row_count,
 )
 from brutal_sql.runtime.operators.total_rows import (
-    asks_total_of,
     lowest_total_fits,
+    misses_a_total,
 )
 
 ORDER_LIMIT = "order_limit"
@@ -158,9 +158,10 @@ def fits_totals(
     direction: str,
     question: str | None,
 ) -> bool:
-    """Return False for a row-level column the question asks a total of, or
-    a SUM sorted lowest first that may miss a group (total_rows.py)."""
-    if asks_total_of(question, item):
+    """Return False for a row-level column the question asks a total of
+    that the candidate's rows do not already give, or a SUM sorted lowest
+    first that may miss a group (total_rows.py)."""
+    if misses_a_total(graph, candidate, item, question):
         return False
     return direction != "ASC" or lowest_total_fits(graph, candidate, item)
 

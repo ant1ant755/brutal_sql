@@ -5,7 +5,12 @@ import pytest
 from brutal_sql.candidates import Candidate
 from brutal_sql.graph import TableColumn
 from brutal_sql.runtime.answer import AnswerError
-from brutal_sql.runtime.answer_totals import AskedTotal, asked_totals, drops_total
+from brutal_sql.runtime.answer_totals import (
+    AskedTotal,
+    asked_totals,
+    drops_total,
+    holds_one_row,
+)
 from brutal_sql.runtime.operators.test_ratio import SUM_BY_COUNTRY, shop_graph
 from brutal_sql.runtime.pipeline_model import Version
 from brutal_sql.scoring.retrieve import Match
@@ -108,3 +113,39 @@ def test_asked_totals_needs_a_question_and_a_graph(
 ) -> None:
     with pytest.raises(AnswerError):
         asked_totals(question, graph)  # type: ignore[arg-type]
+
+
+ITEM_ROWS = AskedTotal("total quantity", QUANTITY.columns, "order_items")
+ITEMS_SQL = (
+    'SELECT "order_items"."quantity"\nFROM "shop"."order_items" AS "order_items"'
+)
+
+
+def test_a_version_of_one_row_per_the_phrases_table_keeps_the_total() -> None:
+    """Each order item is its own group, so its quantity is its total."""
+    assert holds_one_row(version_of(ITEMS_SQL).candidate, ITEM_ROWS)
+    assert not drops_total(version_of(ITEMS_SQL), [ITEM_ROWS])
+
+
+@pytest.mark.parametrize(
+    ("sql", "total"),
+    [
+        (ITEMS_SQL, QUANTITY),
+        (
+            'SELECT "order_items"."quantity"\nFROM "shop"."orders" AS "orders"\n'
+            'LEFT JOIN "shop"."order_items" AS "order_items" '
+            'ON "order_items"."order_id" = "orders"."id"',
+            ITEM_ROWS,
+        ),
+    ],
+)
+def test_other_versions_still_drop_the_total(sql: str, total: AskedTotal) -> None:
+    assert not holds_one_row(version_of(sql).candidate, total)
+    assert drops_total(version_of(sql), [total])
+
+
+def test_asked_totals_names_the_table_the_question_asks_about() -> None:
+    (found,) = asked_totals("the order item with the lowest total quantity", GRAPH)
+    assert found.row_table == "order_items"
+    (other,) = asked_totals("the order with the lowest total quantity", GRAPH)
+    assert other.row_table is None

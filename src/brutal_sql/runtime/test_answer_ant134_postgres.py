@@ -72,6 +72,10 @@ def first_columns(
         "the product with the lowest sum of quantity",
         "the product with the smallest sum of the quantity",
         "the products with the least total quantities",
+        "the product with the lowest quantity sold",
+        "lowest quantity sold",
+        "least quantity sold",
+        "fewest quantity sold",
     ],
 )
 def test_the_lowest_total_is_refused_or_keeps_the_never_ordered_product(
@@ -170,6 +174,40 @@ def test_the_highest_total_is_still_answered(
     assert first_columns(joins_shop_schema, result, hand, ()) == (["Pen"], ["Pen"])
     tied = first_columns(joins_shop_schema, result, hand, tuple(TIES))
     assert tied == (["Notebook", "Pen"], ["Notebook", "Pen"])
+
+
+ROW_EXTREME = """SELECT {table}.id::text FROM {schema}.{table} AS {table}
+    WHERE {table}.{column} = (SELECT {fn}({column}) FROM {schema}.{table})"""
+OWN_TOTALS = [
+    ("the product with the lowest total unit price", "products", "unit_price", "MIN"),
+    ("products with the lowest total unit price", "products", "unit_price", "MIN"),
+    ("the order item with the lowest total quantity", "order_items", "quantity", "MIN"),
+    (
+        "the order item with the highest total quantity",
+        "order_items",
+        "quantity",
+        "MAX",
+    ),
+]
+
+
+@pytest.mark.parametrize(("question", "table", "column", "fn"), OWN_TOTALS)
+def test_a_total_of_a_columns_own_rows_is_still_answered(
+    prepared: PreparedSchema,
+    joins_shop_schema: ConnectionSettings,
+    question: str,
+    table: str,
+    column: str,
+    fn: str,
+) -> None:
+    """One row per that table: SUM over its own groups is the column, so
+    the row-level reading is the answer (main gives it too)."""
+    result = answer(prepared, question)
+    assert result.status == ANSWERED, question
+    hand = ROW_EXTREME.format(schema=S, table=table, column=column, fn=fn)
+    for extra in ((), tuple(TIES)):
+        got, expected = first_columns(joins_shop_schema, result, hand, extra)
+        assert got == expected, question
 
 
 def test_a_refused_total_names_its_cause(prepared: PreparedSchema) -> None:

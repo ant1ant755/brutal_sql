@@ -33,20 +33,27 @@ def groups_other_rows(version: Version, subject: str | None, graph: Graph) -> bo
         raise AnswerError("subject must be a table name or None")
     if subject is None or not version.candidate.is_aggregation:
         return False
-    found = [
-        QUALIFIED.fullmatch(item)
-        for item in group_by_items(version.candidate.sql_template)
-    ]
-    if not found or any(match is None for match in found):
+    grouped = _grouped_columns(version.candidate.sql_template)
+    if grouped is None:
         return True
     roles = _roles(graph, subject)
     return any(
-        unquote(match.group(1)) != subject
-        or unquote(match.group(2)) not in roles
-        or roles[unquote(match.group(2))] in NOT_A_ROW
+        table != subject or column not in roles or roles[column] in NOT_A_ROW
+        for table, column in grouped
+    )
+
+
+def _grouped_columns(sql: str) -> list[tuple[str, str]] | None:
+    """Return the (table, column) of each GROUP BY item of sql; None when
+    there is no GROUP BY or an item is no table's column."""
+    found = [QUALIFIED.fullmatch(item) for item in group_by_items(sql)]
+    if not found or any(match is None for match in found):
+        return None
+    return [
+        (unquote(match.group(1)), unquote(match.group(2)))
         for match in found
         if match is not None
-    )
+    ]
 
 
 def _roles(graph: Graph, table: str) -> dict[str, ColumnRole | None]:

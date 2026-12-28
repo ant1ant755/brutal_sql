@@ -30,6 +30,7 @@ from brutal_sql.runtime.depth_guards import words_of
 from brutal_sql.runtime.hints import Hint
 from brutal_sql.runtime.operators.order_limit import ORDER_LIMIT
 from brutal_sql.runtime.operators.partition_columns import singular
+from brutal_sql.runtime.operators.total_rows import first_table_named
 from brutal_sql.runtime.value_negations import is_table_word, table_words
 from brutal_sql.sentences.roles import readable_name
 
@@ -72,7 +73,7 @@ def counted_subject(question: str, hints: Sequence[Hint], graph: Graph) -> str |
     spans = _counted_spans(question, hints, graph)
     if not spans:
         return None
-    return _first_table(question[: min(spans)[0]], _table_names(graph))
+    return first_table_named(graph, question[: min(spans)[0]])
 
 
 def _counted_spans(
@@ -95,7 +96,7 @@ def _counted_spans(
         return []
     ((start, end),) = spans
     names = _table_names(graph)
-    subject = _first_table(question[:start], names)
+    subject = first_table_named(graph, question[:start])
     counted = _table_after(question[end:], names)
     if subject is None or counted is None:
         return []
@@ -140,18 +141,6 @@ def _table_after(after: str, names: dict[str, list[str]]) -> str | None:
     for table, name in sorted(names.items(), key=lambda item: -len(item[1])):
         if words[: len(name)] == name:
             return table
-    return None
-
-
-def _first_table(text: str, names: dict[str, list[str]]) -> str | None:
-    """Return the first table text names by all the words of its name, the
-    longest name first ("order items" before "orders")."""
-    words = [singular(word) for word in words_of(text)]
-    longest_first = sorted(names.items(), key=lambda item: -len(item[1]))
-    for start in range(len(words)):
-        for table, name in longest_first:
-            if words[start : start + len(name)] == name:
-                return table
     return None
 
 

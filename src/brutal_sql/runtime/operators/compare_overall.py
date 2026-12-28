@@ -69,7 +69,7 @@ from brutal_sql.runtime.operators.overall_value import (
 )
 from brutal_sql.runtime.operators.select_items import OutputItem
 from brutal_sql.runtime.operators.sql_clauses import add_condition, is_plain_select
-from brutal_sql.runtime.operators.total_rows import asks_total_of
+from brutal_sql.runtime.operators.total_rows import misses_a_total
 from brutal_sql.runtime.operators.where import filterable_items
 from brutal_sql.runtime.operators.where_binding import has_open_slot
 
@@ -151,8 +151,9 @@ class CompareOverallOperator(Operator):
         """Return the plain measure of a non-aggregation candidate to compare.
 
         None when can_compare refuses the candidate, no measure fits, the
-        question asks a total of it (total_rows.asks_total_of), or MAX /
-        MIN would miss rows the candidate drops.
+        question asks a total of it the candidate's rows do not already
+        give (total_rows.misses_a_total), or MAX / MIN would miss rows the
+        candidate drops.
         """
         if not can_compare(candidate):
             return None
@@ -162,7 +163,9 @@ class CompareOverallOperator(Operator):
             if is_plain_measure(item) and comparable_node(self._graph, item)
         ]
         item = choose_measure(self._graph, measures, request)
-        if item is None or asks_total_of(request.question, item):
+        if item is None or misses_a_total(
+            self._graph, candidate, item, request.question
+        ):
             return None
         if request.function != AVERAGE and not keeps_every_row(
             self._graph, candidate, item.column.table

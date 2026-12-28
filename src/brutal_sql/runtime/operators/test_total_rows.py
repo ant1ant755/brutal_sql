@@ -1,5 +1,7 @@
 """Tests for total_rows (ANT-134): a lowest SUM over a LEFT JOIN, and a
-row-level sort or compare the question asks a total of, on a hand-built graph."""
+row-level sort or compare the question asks a total of, on a hand-built
+graph. A candidate whose rows are already one per the column's own table
+keeps its row-level reading (totals_one_row)."""
 
 import dataclasses
 import re
@@ -9,7 +11,6 @@ import pytest
 from brutal_sql.candidates import Candidate
 from brutal_sql.graph import ColumnRole, TableColumn
 from brutal_sql.runtime.operators import CompareOverallOperator, OrderLimitOperator
-from brutal_sql.runtime.operators.order_limit import fits_totals
 from brutal_sql.runtime.operators.select_items import OutputItem, output_items
 from brutal_sql.runtime.operators.test_compare_grouped import (
     CUSTOMER_FROM,
@@ -150,7 +151,12 @@ def test_order_limit_asc_of_a_left_joined_sum_is_refused_desc_is_not() -> None:
 
 @pytest.mark.parametrize(
     "question",
-    ["the order item with the lowest total quantity", "the highest total quantity"],
+    [
+        "the order with the lowest total quantity",
+        "the customer with the highest Total Quantity",
+        "the highest total quantity",
+        "the order with the lowest quantity sold",
+    ],
 )
 def test_a_row_level_sort_or_compare_is_refused_for_a_total(question: str) -> None:
     assert not ORDER.applies_to(ITEMS, order_parameters(question))
@@ -159,7 +165,12 @@ def test_a_row_level_sort_or_compare_is_refused_for_a_total(question: str) -> No
 
 @pytest.mark.parametrize(
     "question",
-    ["the order item with the lowest quantity", "the highest quantity"],
+    [
+        "the order item with the lowest quantity",
+        "the highest quantity",
+        "the order item with the lowest total quantity",
+        "order items with the highest total quantity",
+    ],
 )
 def test_a_row_level_sort_or_compare_still_applies_without_total(
     question: str,
@@ -214,7 +225,25 @@ def test_a_sum_grouped_by_a_plain_column_fits_the_lowest() -> None:
     ],
 )
 def test_groups_by_a_key(group: str, expected: bool) -> None:
-    assert groups_by_a_key(GRAPH, group) is expected
+    assert groups_by_a_key(GRAPH, [group]) is expected
+
+
+def test_one_column_of_a_composite_key_does_not_group_by_it() -> None:
+    """Rows grouped by one column of a two-column key are no referenced row."""
+    graph = shop_graph()
+    graph.add_composite_foreign_key(
+        "customer", ["country", "id"], "orders", ["id", "customer_id"], "g", "h"
+    )
+    one = ['"customer"."country"']
+    assert not groups_by_a_key(graph, one)
+    assert groups_by_a_key(graph, [*one, '"customer"."id"'])
+
+
+def test_a_key_that_is_the_tables_own_primary_key_is_not_other_rows() -> None:
+    """complaints.id -> orders.id groups complaints by its own rows, one each."""
+    graph = shop_graph()
+    graph.add_foreign_key("complaints", "id", "orders", "id", "i", "j")
+    assert not groups_by_a_key(graph, ['"complaints"."id"'])
 
 
 @pytest.mark.parametrize(
@@ -230,20 +259,3 @@ def test_words_pattern_takes_the_last_word_singular_or_plural(
     pattern = words_pattern(words)
     assert all(re.fullmatch(pattern, text, re.IGNORECASE) for text in matches)
     assert not any(re.fullmatch(pattern, text, re.IGNORECASE) for text in misses)
-
-
-def test_fits_totals_refuses_a_row_level_total_and_a_lowest_left_sum() -> None:
-    question = "the order item with the lowest total quantity"
-    assert not fits_totals(GRAPH, ITEMS, QUANTITY, "ASC", question)
-    assert not fits_totals(GRAPH, ITEMS, QUANTITY, "DESC", question)
-    summed = aggregate_of(LEFT_SUM)
-    assert not fits_totals(GRAPH, LEFT_SUM, summed, "ASC", None)
-
-
-def test_fits_totals_keeps_the_rest() -> None:
-    assert fits_totals(GRAPH, ITEMS, QUANTITY, "ASC", "the lowest quantity")
-    assert fits_totals(GRAPH, ITEMS, QUANTITY, "ASC", None)
-    summed = aggregate_of(LEFT_SUM)
-    assert fits_totals(GRAPH, LEFT_SUM, summed, "DESC", "the lowest total amount")
-    by_country = aggregate_of(SUM_BY_COUNTRY)
-    assert fits_totals(GRAPH, SUM_BY_COUNTRY, by_country, "ASC", None)

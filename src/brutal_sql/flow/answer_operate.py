@@ -69,7 +69,12 @@ def is_safe_promotion(chosen: ChosenVersion, exists: str) -> bool:
 def embedded_text(prepared: object, question: object) -> object:
     """Return the text retrieval embeds: count_wording of the question
     ("the most orders" as "the highest number of orders", ANT-134), or
-    input answer_with_operators refuses, as it is."""
+    input answer_with_operators refuses, as it is.
+
+    The parameters are object, as answer_question._plain_question's are,
+    so that bad input reaches answer's own ProcessingError rather than a
+    TypeError raised here.
+    """
     if not isinstance(prepared, PreparedSchema) or not isinstance(question, str):
         return question
     return count_wording(question, read_hints(question), prepared.graph)
