@@ -17,6 +17,7 @@ closest versions as hints and a reason, and goes to the Fallback (M5.16).
 """
 
 import logging
+from dataclasses import replace
 from pathlib import Path
 
 from brutal_sql.candidates import CandidateError, Caps
@@ -29,7 +30,13 @@ from brutal_sql.flow.answer_model import (
     CANNOT_ANSWER,
     Answer,
 )
-from brutal_sql.flow.answer_operate import choose_fitting, log_choice, require_limits
+from brutal_sql.flow.answer_operate import (
+    asked_parts,
+    choose_fitting,
+    embedded_text,
+    log_choice,
+    require_limits,
+)
 from brutal_sql.flow.answer_refusal import fits_question, refuse_question
 from brutal_sql.flow.fallback import Fallback, require_fallback
 from brutal_sql.flow.prepared_schema import (
@@ -46,6 +53,7 @@ from brutal_sql.runtime.answer import (
 )
 from brutal_sql.runtime.answer_groups import per_group_phrases
 from brutal_sql.runtime.answer_hints import RefusalFacts
+from brutal_sql.runtime.count_wording import count_wording
 from brutal_sql.runtime.pipeline import expand_candidates
 from brutal_sql.runtime.pipeline_model import PipelineLimits
 from brutal_sql.runtime.value_model import Value
@@ -150,6 +158,10 @@ def answer_with_operators(
 ) -> Answer:
     """Answer question: retrieval, then the operator pipeline, then re-scoring.
 
+    Retrieval and re-scoring embed count_wording of the question ("the
+    most orders" as "the highest number of orders", ANT-134); the hints,
+    values and operators read the question itself.
+
     ANSWERED only when fits_question holds: retrieval and the best
     re-scored version meet min_score, and that version covers the question
     (covers_question: every asked phrase and number used, no negated
@@ -167,7 +179,7 @@ def answer_with_operators(
     require_limits(limits)
     fallback = require_fallback(fallback)
     plain, unclear = _plain_question(prepared, question)
-    retrieved = answer(prepared, plain, k, min_score=min_score)
+    retrieved = answer(prepared, embedded_text(prepared, plain), k, min_score=min_score)
     facts, chosen = _operate(prepared, plain, retrieved, limits, (unclear, min_score))
     if fits_question(retrieved, chosen, facts):
         log_choice(prepared.schema, chosen, len(facts.scored), ANSWERED)
@@ -201,7 +213,7 @@ def _operate(
     facts = RefusalFacts(
         retrieved.best_score, min_score, scored, hints, values, unclear, exists, groups
     )
-    return facts, chosen
+    return replace(facts, **asked_parts(prepared, question, hints, chosen)), chosen
 
 
 def _plain_question(prepared: object, question: object) -> tuple[object, bool]:
@@ -231,7 +243,10 @@ def _scored_versions(
         deeper=deeper_matches_of(prepared, question, top, hints, values),
     )
     return score_versions(
-        question, versions, encoder=prepared.encoder, cache=prepared.cache
+        count_wording(question, hints, prepared.graph),
+        versions,
+        encoder=prepared.encoder,
+        cache=prepared.cache,
     )
 
 

@@ -29,6 +29,7 @@ from brutal_sql.runtime.answer_hints import (
     closest_matches,
     refusal_reason,
 )
+from brutal_sql.runtime.answer_totals import drops_total
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +43,11 @@ def fits_question(
     contradict its negation (answer_exists, ANT-127), chosen covers it
     (covers_question; an EXISTS the question names may meet a negated
     comparison) and a "per <group>" question is not answered by one
-    ungrouped number (answer_groups.drops_grouping, ANT-130).
+    ungrouped number (answer_groups.drops_grouping, ANT-130), and a
+    "total <column>" question is answered with a SUM of that column
+    (answer_totals.drops_total, ANT-134), and a counted question is
+    answered by groups that are its subject's rows (facts.other_groups,
+    answer_counted, ANT-134).
 
     Raises ProcessingError if retrieved is not an Answer or facts is not
     RefusalFacts; AnswerError as covers_question does.
@@ -58,6 +63,8 @@ def fits_question(
             chosen, facts.hints, facts.values, exists_named=facts.exists == NAMED
         )
         and not drops_grouping(chosen.version, facts.groups)
+        and not drops_total(chosen.version, facts.totals)
+        and facts.other_groups is None
     )
 
 

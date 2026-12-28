@@ -28,7 +28,8 @@ column. It does not apply to date wording ("the earliest order") or to a
 fan-out or missing groups make the extreme wrong. A COUNT's extreme is taken
 only over a candidate that holds every group, with 0 rows too (a LEFT
 JOIN): on an inner-join count "the fewest" would miss the groups with no
-rows, so inner counts, for MAX too, are left to ORDER BY + LIMIT.
+rows, so inner counts, for MAX too, are left to ORDER BY + LIMIT. A
+lowest SUM is refused the same way (total_rows.lowest_total_fits, ANT-134).
 
 Every identifier comes from the candidate's own SQL; the function is an
 allowlisted constant and no value is bound.
@@ -55,6 +56,7 @@ from brutal_sql.runtime.operators.sql_clauses import (
     is_plain_select,
     selects_a_window,
 )
+from brutal_sql.runtime.operators.total_rows import lowest_total_fits
 from brutal_sql.sql.identifiers import quote_identifier
 
 EXTREME_FUNCTIONS = (HIGHEST, LOWEST)
@@ -88,7 +90,8 @@ def choose_grouped_item(
 
     None for AVG, a candidate can_compare_grouped refuses, date wording, a
     "per X" question, no named aggregate, an aggregate repeated rows would
-    change, or a COUNT over a candidate that has lost its empty groups.
+    change, a COUNT over a candidate that has lost its empty groups, or
+    a lowest SUM that may miss a group with no rows (total_rows.py).
     """
     if request.function not in EXTREME_FUNCTIONS:
         return None
@@ -96,6 +99,8 @@ def choose_grouped_item(
         return None
     item = requested_aggregate(graph, candidate, request)
     if item is None or not counts_rows_once(graph, candidate, item):
+        return None
+    if request.function == LOWEST and not lowest_total_fits(graph, candidate, item):
         return None
     if item.expression.startswith("COUNT("):
         return item if keeps_empty_groups(graph, candidate, item) else None
