@@ -78,7 +78,9 @@ class BenchmarkRecord:
     """One benchmark question, validated on creation.
 
     expected_rows is None until B.04 / B.07 fill it in; expected_tree and
-    expected_shape are optional and filled by later build tickets.
+    expected_shape are optional and filled by later build tickets. needs_review,
+    when set, says why the record's expected result is in doubt (e.g. how the
+    Postgres result differs from the source database's).
     """
 
     id: str
@@ -92,6 +94,7 @@ class BenchmarkRecord:
     expected_rows: tuple[tuple[Any, ...], ...] | None = None
     expected_tree: dict[str, Any] | None = None
     expected_shape: dict[str, Any] | None = None
+    needs_review: str | None = None
 
     def __post_init__(self) -> None:
         for name in ("id", "licence", "schema", "question", "expected_sql"):
@@ -102,6 +105,8 @@ class BenchmarkRecord:
         _require_optional_rows(self.expected_rows)
         _require_optional_object(self.expected_tree, "expected_tree")
         _require_optional_object(self.expected_shape, "expected_shape")
+        if self.needs_review is not None:
+            _require_text(self.needs_review, "needs_review")
 
 
 def _as_tuple(value: object) -> object:
