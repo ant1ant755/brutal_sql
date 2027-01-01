@@ -147,7 +147,10 @@ def broken_report(
     try:
         with engine.begin() as connection:
             yield load_spider_database(
-                connection, database, make_broken_sqlite(tmp_path / "b.sqlite")
+                connection,
+                database,
+                make_broken_sqlite(tmp_path / "b.sqlite"),
+                postgres_settings,
             )
     finally:
         engine.dispose()
@@ -181,7 +184,7 @@ def reload_and_count_singers(settings: ConnectionSettings) -> tuple[LoadReport, 
     try:
         with engine.begin() as connection:
             report = load_spider_database(
-                connection, database, sqlite_path("concert_singer")
+                connection, database, sqlite_path("concert_singer"), settings
             )
         with engine.connect() as connection:
             rows = connection.exec_driver_sql(

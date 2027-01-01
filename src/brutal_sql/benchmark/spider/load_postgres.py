@@ -132,13 +132,21 @@ def _key_statements(schema: str, database: SpiderDatabase) -> list[tuple[str, st
     return statements
 
 
-def _error_reason(error: SQLAlchemyError) -> str:
-    """Return the first line of the driver's message for a refused statement."""
-    return str(getattr(error, "orig", error)).strip().splitlines()[0]
+def _error_reason(error: SQLAlchemyError, settings: ConnectionSettings) -> str:
+    """Return the first line of the driver's message for a refused statement.
+
+    Masked: a connection-level failure names the database user, and this
+    text is logged and printed in the report.
+    """
+    reason = str(getattr(error, "orig", error)).strip().splitlines()[0]
+    return mask_credentials(reason, settings)
 
 
 def add_keys(
-    connection: Connection, schema: str, database: SpiderDatabase
+    connection: Connection,
+    schema: str,
+    database: SpiderDatabase,
+    settings: ConnectionSettings,
 ) -> tuple[int, list[FailedKey]]:
     """Add every key, each in its own savepoint; return (added, failed keys)."""
     added, failed = 0, []
@@ -150,14 +158,17 @@ def add_keys(
         except SQLAlchemyError as error:
             # Logged and reported: the tables and rows are loaded; only this key
             # is missing, and the report lists it with Postgres's reason.
-            reason = _error_reason(error)
+            reason = _error_reason(error, settings)
             logger.warning("%s: %s not added: %s", schema, description, reason)
             failed.append(FailedKey(description, reason))
     return added, failed
 
 
 def load_spider_database(
-    connection: Connection, database: SpiderDatabase, sqlite_path: Path
+    connection: Connection,
+    database: SpiderDatabase,
+    sqlite_path: Path,
+    settings: ConnectionSettings,
 ) -> LoadReport:
     """Recreate schema spider_<db_id> from a SQLite file and add its keys.
 
@@ -172,7 +183,7 @@ def load_spider_database(
     types, type_changes = choose_table_types(tables, database)
     for table in tables:
         copy_table(connection, schema, table, types[table.name])
-    added, failed = add_keys(connection, schema, database)
+    added, failed = add_keys(connection, schema, database, settings)
     return LoadReport(
         database.db_id,
         len(tables),
@@ -190,7 +201,7 @@ def _load_one(
     engine = create_engine(settings.to_sqlalchemy_url())
     try:
         with engine.begin() as connection:
-            return load_spider_database(connection, database, sqlite_path)
+            return load_spider_database(connection, database, sqlite_path, settings)
     except SQLAlchemyError as error:
         detail = mask_credentials(str(error), settings)
         cause = SanitizedDriverError(f"{type(error).__name__}: {detail}")
