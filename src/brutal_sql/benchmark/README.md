@@ -64,3 +64,18 @@ first bad record. `filter_by` keeps records matching every filter given;
   committed anywhere in this repository. Tests that need a `spider` or
   `merged` record write their own file (`test_loader.record_line`), so the
   shipped sample never claims a provenance it does not have.
+
+## Pattern tags
+
+`patterns` lists the derived-table patterns (1–16, see the "Derived table
+patterns (16)" document) the expected SQL uses. They are detected from the SQL
+with `sqlglot`; the rules are in `pattern_detectors.py`. To (re)tag files in
+place and print a count per pattern:
+
+```bash
+poetry run python -m brutal_sql.benchmark.tag_patterns data/benchmark/spider_dev.jsonl
+```
+
+A query with no detected feature gets pattern 1 when it is a plain join or
+single-table query; SQL that does not parse, or has a subquery that no rule
+matches, is an error naming the record.
