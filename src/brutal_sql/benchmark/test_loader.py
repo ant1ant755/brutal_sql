@@ -39,8 +39,8 @@ def test_load_benchmark_reads_sample_file() -> None:
     assert [record.id for record in records] == [
         "handmade/sample-001",
         "handmade/sample-002",
-        "spider/sample/0001",
-        "merged/sample-001",
+        "handmade/sample-003",
+        "handmade/sample-004",
     ]
     assert records[0].expected_rows == ((5,),)
     assert records[1].ordered is True
@@ -89,11 +89,33 @@ def test_missing_file_raises_file_not_found(tmp_path: Path) -> None:
         load_benchmark(tmp_path / "absent.jsonl")
 
 
-def test_filter_by_source() -> None:
+def test_filter_by_source(tmp_path: Path) -> None:
+    """Every record of the asked source is kept and the others dropped.
+
+    The sample file is all handmade (its records are inventions), so the
+    three KNOWN_SOURCES are covered by a file written here.
+    """
+    path = write_lines(
+        tmp_path,
+        [
+            record_line("hand", source="handmade"),
+            record_line("spid", source="spider"),
+            record_line("merg", source="merged"),
+        ],
+    )
+    records = load_benchmark(path)
+    assert [record.id for record in filter_by(records, source="spider")] == ["spid"]
+    assert [record.id for record in filter_by(records, source="merged")] == ["merg"]
+    assert [record.id for record in filter_by(records, source="handmade")] == ["hand"]
+
+
+def test_filter_by_source_keeps_every_record_of_that_source() -> None:
     records = filter_by(load_benchmark(SAMPLE_FILE), source="handmade")
     assert [record.id for record in records] == [
         "handmade/sample-001",
         "handmade/sample-002",
+        "handmade/sample-003",
+        "handmade/sample-004",
     ]
 
 
@@ -101,20 +123,33 @@ def test_filter_by_patterns_keeps_records_with_any_pattern() -> None:
     records = filter_by(load_benchmark(SAMPLE_FILE), patterns=[7, 9])
     assert [record.id for record in records] == [
         "handmade/sample-002",
-        "merged/sample-001",
+        "handmade/sample-004",
     ]
 
 
 def test_filter_by_schema() -> None:
     records = filter_by(load_benchmark(SAMPLE_FILE), schema="music_hall")
-    assert {record.source for record in records} == {"spider", "merged"}
+    assert [record.id for record in records] == [
+        "handmade/sample-003",
+        "handmade/sample-004",
+    ]
 
 
-def test_filter_by_combines_filters() -> None:
-    records = filter_by(
-        load_benchmark(SAMPLE_FILE), source="spider", patterns=[3], schema="music_hall"
+def test_filter_by_combines_filters(tmp_path: Path) -> None:
+    """A record must match every filter given, not just one of them."""
+    path = write_lines(
+        tmp_path,
+        [
+            record_line("wanted", source="spider", schema="music_hall", patterns=[3]),
+            record_line("wrong_source", schema="music_hall", patterns=[3]),
+            record_line("wrong_schema", source="spider", patterns=[3]),
+            record_line("wrong_pattern", source="spider", schema="music_hall"),
+        ],
     )
-    assert [record.id for record in records] == ["spider/sample/0001"]
+    records = filter_by(
+        load_benchmark(path), source="spider", patterns=[3], schema="music_hall"
+    )
+    assert [record.id for record in records] == ["wanted"]
 
 
 def test_filter_by_without_filters_keeps_everything() -> None:

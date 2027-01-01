@@ -55,7 +55,8 @@ first bad record. `filter_by` keeps records matching every filter given;
   written in the style of common SQL interview questions but never copy
   LeetCode (or any other site's) text, schemas or solutions.
 - `sample_benchmark.jsonl` holds a few invented records for tests only. Every
-  one of them is original and **MIT**, including the rows whose `source` reads
-  `spider` or `merged`: those values exist so the loader tests cover all three
-  `KNOWN_SOURCES`, and their `music_hall` schema is not a Spider database. No
-  Spider question, SQL or schema is committed anywhere in this repository.
+  one is original, `source: handmade` and **MIT**; its `music_hall` schema is
+  invented too, not a Spider database. No Spider question, SQL or schema is
+  committed anywhere in this repository. Tests that need a `spider` or
+  `merged` record write their own file (`test_loader.record_line`), so the
+  shipped sample never claims a provenance it does not have.
