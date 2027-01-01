@@ -236,3 +236,6 @@ screenshots/
 
 # Ask page work folder (candidates and embedding indexes)
 .brutal_sql_work/
+
+# Downloaded benchmark data (Spider etc.), never committed
+data/

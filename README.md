@@ -30,6 +30,11 @@ docker compose up -d                              # start local Postgres
 poetry run streamlit run src/brutal_sql/app.py    # open http://localhost:8501
 ```
 
+## Benchmark
+
+How to fetch Spider, build the question sets and measure accuracy:
+[BENCHMARK.md](BENCHMARK.md).
+
 ## Test
 
 ```bash
