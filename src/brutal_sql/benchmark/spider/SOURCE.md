@@ -69,3 +69,20 @@ Attribution line for reports and derived files:
 poetry run python -m brutal_sql.benchmark.spider.fetch
 git status --short data/   # prints nothing: data/ is gitignored
 ```
+
+## Loading into Postgres
+
+```bash
+set -a; source .env; set +a
+poetry run python -m brutal_sql.benchmark.spider.load_postgres        # dev split (20 databases)
+poetry run python -m brutal_sql.benchmark.spider.load_postgres --all  # every database in tables.json
+```
+
+Each database becomes schema `spider_<db_id>` in the local Docker Postgres (it is
+dropped and recreated). Names are lowercased. A column keeps its declared type
+only if every value fits; otherwise it becomes `text`. A foreign key column takes
+the type of the column it refers to when all its values fit, because Spider often
+declares `text` columns that point at `int` keys. Primary and foreign keys come
+from `tables.json`. A key Postgres refuses (duplicate values, a dangling
+reference, a non-unique target) is listed in the report with Postgres's reason,
+and the rest of the database still loads.
