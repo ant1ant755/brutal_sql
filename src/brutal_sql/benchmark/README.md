@@ -54,4 +54,8 @@ first bad record. `filter_by` keeps records matching every filter given;
   this project and are licensed under the repository's **MIT** licence. They are
   written in the style of common SQL interview questions but never copy
   LeetCode (or any other site's) text, schemas or solutions.
-- `sample_benchmark.jsonl` holds a few invented records for tests only.
+- `sample_benchmark.jsonl` holds a few invented records for tests only. Every
+  one of them is original and **MIT**, including the rows whose `source` reads
+  `spider` or `merged`: those values exist so the loader tests cover all three
+  `KNOWN_SOURCES`, and their `music_hall` schema is not a Spider database. No
+  Spider question, SQL or schema is committed anywhere in this repository.
